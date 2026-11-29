@@ -16,6 +16,7 @@ import {
   OrderActivityType,
   Prisma,
   Role,
+  VehicleStatus,
 } from '@prisma/client';
 import { PrismaService } from 'src/core/prisma/prisma.service';
 import { JwtPayload } from 'src/services/jwt/interfaces/jwt-payload.interface';
@@ -49,6 +50,7 @@ export const ENTITY_CONSENT_TYPE_MAP: Record<
   ],
   [ConsentEntityType.Vehicle]: [
     { type: ConsentType.VehicleRegistration, label: 'New Vehicle Registration' },
+    { type: ConsentType.VehicleActivation, label: 'Vehicle Activation Request' },
   ],
   [ConsentEntityType.Subscription]: [
     { type: ConsentType.SubscriptionPlanReview, label: 'Subscription Plan Review' },
@@ -78,6 +80,7 @@ const VENDOR_ALLOWED_CONSENT_TYPES = new Set<ConsentType>([
   ConsentType.OrderClosure,
   ConsentType.DriverRegistration,
   ConsentType.VehicleRegistration,
+  ConsentType.VehicleActivation,
   ConsentType.VendorWalletSettlement,
 ]);
 
@@ -176,6 +179,7 @@ export class ConsentService {
       ConsentType.ManualOrderAssign,
       ConsentType.OrderFinance,
       ConsentType.VendorWalletSettlement,
+      ConsentType.VehicleActivation,
     ]);
 
     if (typesRequiringEntityId.has(dto.consent_type) && !dto.entity_id) {
@@ -309,6 +313,19 @@ export class ConsentService {
           throw new ForbiddenException(
             'You can only request consent for vehicles belonging to your vendor account.',
           );
+        }
+
+        if (dto.consent_type === ConsentType.VehicleActivation) {
+          if (vehicle.is_deleted) {
+            throw new BadRequestException(
+              `Cannot request activation for deleted Vehicle #${dto.entity_id}.`,
+            );
+          }
+          if (vehicle.status === VehicleStatus.Available) {
+            throw new BadRequestException(
+              `Vehicle #${dto.entity_id} is already approved and available.`,
+            );
+          }
         }
 
         originalPayload = {

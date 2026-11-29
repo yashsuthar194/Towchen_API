@@ -1625,6 +1625,7 @@ enum ConsentType {
   VendorRegistration
   DriverRegistration
   VehicleRegistration
+  VehicleActivation
   SubscriptionPlanReview
   ManualPackagePlanReview
   ServiceLocation

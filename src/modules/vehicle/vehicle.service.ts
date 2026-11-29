@@ -10,7 +10,16 @@ import { StorageService } from 'src/services/storage/storage.service';
 import { CallerService } from 'src/services/jwt/caller.service';
 import { VehicleDetailDto } from './dto/vehicle-detail.dto';
 import { VehicleListDto } from './dto/vehicle-list.dto';
-import { VehicleStatus, AvailabilityStatus } from '@prisma/client';
+import {
+  VehicleStatus,
+  AvailabilityStatus,
+  ConsentAction,
+  ConsentEntityType,
+  ConsentRole,
+  ConsentStatus,
+  ConsentStep,
+  ConsentType,
+} from '@prisma/client';
 import { PaginatedListDto } from '../../core/response/dto/paginated-list.dto';
 
 @Injectable()
@@ -358,6 +367,10 @@ export class VehicleService {
       throw new NotFoundException(`Vehicle with ID ${id} not found`);
     }
 
+    if (vehicle.status === VehicleStatus.Available) {
+      throw new BadRequestException('Vehicle is already approved and available.');
+    }
+
     // Validate that all required fields and documents are present
     const errors: string[] = [];
 
@@ -388,9 +401,71 @@ export class VehicleService {
       throw new BadRequestException(`Submission failed: ${errors.join(', ')}`);
     }
 
-    const updatedVehicle = await this._prismaService.vehicle.update({
-      where: { id },
-      data: { status: 'UnderApproval', availability_status: 'Onboard_Pending' },
+    const caller = this._callerService.getCaller();
+
+    const updatedVehicle = await this._prismaService.$transaction(async (tx) => {
+      const updated = await tx.vehicle.update({
+        where: { id },
+        data: { status: 'UnderApproval', availability_status: 'Onboard_Pending' },
+      });
+
+      const existingActiveConsent = await tx.consent_request.findFirst({
+        where: {
+          entity_type: ConsentEntityType.Vehicle,
+          entity_id: id,
+          consent_type: ConsentType.VehicleActivation,
+          status: {
+            in: [
+              ConsentStatus.PendingApproval,
+              ConsentStatus.PendingVerification,
+              ConsentStatus.PendingFinalization,
+            ],
+          },
+        },
+        select: { id: true },
+      });
+
+      if (!existingActiveConsent) {
+        const consent = await tx.consent_request.create({
+          data: {
+            entity_type: ConsentEntityType.Vehicle,
+            entity_id: id,
+            consent_type: ConsentType.VehicleActivation,
+            title: `Vehicle Activation: ${vehicle.registration_number}`,
+            description: `Vehicle #${id} (${vehicle.make} ${vehicle.model} - ${vehicle.registration_number}) submitted for approval.`,
+            proposed_payload: {
+              status: VehicleStatus.Available,
+              availability_status: AvailabilityStatus.Available,
+            },
+            original_payload: {
+              registration_number: vehicle.registration_number,
+              status: vehicle.status,
+              availability_status: vehicle.availability_status,
+              is_deleted: vehicle.is_deleted,
+            },
+            status: ConsentStatus.PendingApproval,
+            current_step: ConsentStep.Approval,
+            created_by_id: caller.id,
+            created_by_role: caller.type,
+          },
+        });
+
+        await tx.consent_audit_log.create({
+          data: {
+            consent_request_id: consent.id,
+            step: ConsentStep.Approval,
+            action: ConsentAction.Submit,
+            previous_status: ConsentStatus.PendingApproval,
+            new_status: ConsentStatus.PendingApproval,
+            performed_by_id: caller.id,
+            performed_by_role: caller.type,
+            actor_consent_role: ConsentRole.Approver,
+            remarks: `Vehicle activation consent automatically created on submission for Vehicle #${id} (${vehicle.registration_number}).`,
+          },
+        });
+      }
+
+      return updated;
     });
 
     const allSubServices = await this._prismaService.sub_service.findMany() || [];
@@ -416,6 +491,10 @@ export class VehicleService {
     // Ensure ownership if vendor
     if (this._callerService.isVendor() && vehicle.vendor_id !== this._callerService.getUserId()) {
       throw new NotFoundException(`Vehicle with ID ${id} not found`);
+    }
+
+    if (vehicle.status === VehicleStatus.Available) {
+      throw new BadRequestException('Vehicle is already approved and available.');
     }
 
     const updatedVehicle = await this._prismaService.vehicle.update({

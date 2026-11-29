@@ -6,6 +6,7 @@ import { ConsentService } from './consent.service';
 import { ConsentActionDispatcherService } from './handlers/consent-action-dispatcher.service';
 import { OrderEditConsentHandler } from './handlers/order-edit-consent.handler';
 import { OrderClosureConsentHandler } from './handlers/order-closure-consent.handler';
+import { VehicleActivationConsentHandler } from './handlers/vehicle-activation-consent.handler';
 import { ConsentRoleGuard } from './guards/consent-role.guard';
 import { OrderActivityModule } from '../order/order-activity.module';
 
@@ -17,6 +18,7 @@ import { OrderActivityModule } from '../order/order-activity.module';
     ConsentActionDispatcherService,
     OrderEditConsentHandler,
     OrderClosureConsentHandler,
+    VehicleActivationConsentHandler,
     ConsentRoleGuard,
   ],
   exports: [ConsentService, ConsentActionDispatcherService],

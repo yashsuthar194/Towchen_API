@@ -11,6 +11,7 @@ import {
 import { IConsentActionHandler } from './consent-action-handler.interface';
 import { OrderEditConsentHandler } from './order-edit-consent.handler';
 import { OrderClosureConsentHandler } from './order-closure-consent.handler';
+import { VehicleActivationConsentHandler } from './vehicle-activation-consent.handler';
 
 @Injectable()
 export class ConsentActionDispatcherService {
@@ -20,9 +21,11 @@ export class ConsentActionDispatcherService {
   constructor(
     private readonly orderEditHandler: OrderEditConsentHandler,
     private readonly orderClosureHandler: OrderClosureConsentHandler,
+    private readonly vehicleActivationHandler: VehicleActivationConsentHandler,
   ) {
     this.registerHandler(this.orderEditHandler);
     this.registerHandler(this.orderClosureHandler);
+    this.registerHandler(this.vehicleActivationHandler);
   }
 
   private registerHandler(handler: IConsentActionHandler): void {
