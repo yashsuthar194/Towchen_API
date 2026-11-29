@@ -2,13 +2,14 @@ import { Injectable, BadRequestException, NotFoundException, InternalServerError
 import { PrismaService } from '../../core/prisma/prisma.service';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { OrderDetailDto } from './dto/order-detail.dto';
-import { OrderStatus, LocationCategory, LocationType, TransactionType } from '@prisma/client';
+import { OrderStatus, LocationCategory, LocationType, TransactionType, OrderActivityType, Role } from '@prisma/client';
 import { MapsService } from 'src/services/maps/maps.service';
 import { LocationResponseDto } from '../location/dto/location-response.dto';
 import { VoucherService } from '../voucher/voucher.service';
 import { WalletService } from '../wallet/wallet.service';
 import { OrderNotificationService } from './order-notification.service';
 import { OrderDispatchService } from './order-dispatch.service';
+import { OrderActivityService } from './order-activity.service';
 
 @Injectable()
 export class OrderCreationService {
@@ -19,6 +20,7 @@ export class OrderCreationService {
     private readonly _walletService: WalletService,
     private readonly _notificationService: OrderNotificationService,
     private readonly _orderDispatchService: OrderDispatchService,
+    private readonly _orderActivityService: OrderActivityService,
   ) {}
 
   /**
@@ -150,6 +152,22 @@ export class OrderCreationService {
             pre_booked_images: dto.pre_booked_images,
           },
         });
+
+        await this._orderActivityService.logActivity(
+          {
+            orderId: order.id,
+            activityType: OrderActivityType.OrderCreated,
+            title: `Order Created (${order.formated_id})`,
+            actorId: customerId,
+            actorRole: Role.Customer,
+            metadata: {
+              service_id: dto.service_id,
+              sub_service_id: dto.sub_service_id,
+              scheduled_order_id: scheduledOrderId ?? null,
+            },
+          },
+          tx,
+        );
 
         // 4. Link Locations to Order dynamically
         const orderLocationsToCreate: any[] = [

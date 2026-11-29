@@ -4,6 +4,7 @@ import {
   BadRequestException,
   ForbiddenException,
   Logger,
+  Optional,
 } from '@nestjs/common';
 import {
   ConsentAction,
@@ -12,6 +13,7 @@ import {
   ConsentStatus,
   ConsentStep,
   ConsentType,
+  OrderActivityType,
   Prisma,
   Role,
 } from '@prisma/client';
@@ -22,6 +24,7 @@ import { CreateConsentDto } from './dto/create-consent.dto';
 import { ConsentActionDto, ConsentRejectDto } from './dto/consent-action.dto';
 import { ConsentQueryDto } from './dto/consent-query.dto';
 import { ConsentActionDispatcherService } from './handlers/consent-action-dispatcher.service';
+import { OrderActivityService } from '../order/order-activity.service';
 
 /**
  * Standard mapping of Parent Entities to their supported Consent Types and UI labels.
@@ -95,6 +98,7 @@ export class ConsentService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly dispatcher: ConsentActionDispatcherService,
+    @Optional() private readonly orderActivityService?: OrderActivityService,
   ) {}
 
   /**
@@ -403,6 +407,24 @@ export class ConsentService {
           remarks: `Consent request created and submitted for ${dto.consent_type} (Step 2 Approval).`,
         },
       });
+
+      if (dto.entity_type === ConsentEntityType.Order && dto.entity_id) {
+        await this.orderActivityService?.logActivitySafe(
+          {
+            orderId: dto.entity_id,
+            activityType: OrderActivityType.ConsentRequested,
+            title: `Consent Requested: ${dto.consent_type}`,
+            remarks: dto.title.trim(),
+            actorId: caller.id,
+            actorRole: caller.type,
+            metadata: {
+              consent_id: consent.id,
+              consent_type: dto.consent_type,
+            },
+          },
+          tx,
+        );
+      }
 
       return consent;
     });
@@ -788,6 +810,25 @@ export class ConsentService {
           remarks: trimmedReason,
         },
       });
+
+      if (consent.entity_type === ConsentEntityType.Order && consent.entity_id) {
+        await this.orderActivityService?.logActivitySafe(
+          {
+            orderId: consent.entity_id,
+            activityType: OrderActivityType.ConsentUpdated,
+            title: `Consent ${newStatus === ConsentStatus.Terminated ? 'Terminated' : 'Rejected'}: ${consent.consent_type}`,
+            remarks: trimmedReason,
+            actorId: caller.id,
+            actorRole: caller.type,
+            metadata: {
+              consent_id: consent.id,
+              consent_type: consent.consent_type,
+              new_status: newStatus,
+            },
+          },
+          tx,
+        );
+      }
 
       return updated;
     });

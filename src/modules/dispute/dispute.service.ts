@@ -17,6 +17,7 @@ import {
   Role,
   ConsentEntityType,
   ConsentType,
+  OrderActivityType,
 } from '@prisma/client';
 import { CreateDisputeDto } from './dto/create-dispute.dto';
 import { VerifyDisputeDto } from './dto/verify-dispute.dto';
@@ -25,6 +26,7 @@ import { RejectDisputeDto } from './dto/reject-dispute.dto';
 import { DisputeQueryDto } from './dto/dispute-query.dto';
 import { JwtPayload } from 'src/services/jwt/interfaces/jwt-payload.interface';
 import { randomUUID } from 'crypto';
+import { OrderActivityService } from '../order/order-activity.service';
 
 @Injectable()
 export class DisputeService {
@@ -33,6 +35,7 @@ export class DisputeService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly storageService: StorageService,
+    private readonly orderActivityService: OrderActivityService,
   ) {}
 
   // ─────────────────────────────────────────────────────────────────────────
@@ -232,6 +235,23 @@ export class DisputeService {
 
       this.logger.log(
         `Dispute #${createdDispute.id} (${createdDispute.formated_id}) created for Order #${order.id} by Vendor #${vendorId}. Type: ${dto.dispute_type}, Demanded: ₹${dto.demanded_amount}. CMS Auto-Creation is now paused.`,
+      );
+
+      await this.orderActivityService.logActivitySafe(
+        {
+          orderId: order.id,
+          activityType: OrderActivityType.DisputeRequested,
+          title: `Dispute Raised (${createdDispute.formated_id || '#' + createdDispute.id}): ${dto.dispute_type}`,
+          remarks: dto.description?.trim() || null,
+          actorId: vendorId,
+          actorRole: Role.Vendor,
+          metadata: {
+            dispute_id: createdDispute.id,
+            dispute_type: dto.dispute_type,
+            demanded_amount: dto.demanded_amount,
+          },
+        },
+        tx,
       );
 
       return createdDispute;
@@ -461,6 +481,23 @@ export class DisputeService {
       this.logger.log(
         `Dispute #${id} (${dispute.formated_id}) finalized at Step 4 by Admin #${caller.id}. Status: PermissionGranted, Approved Amount: ₹${dispute.approved_amount}. 24-hour countdown for Order #${dispute.order_id} closure begins now.`,
       );
+      await this.orderActivityService.logActivitySafe(
+        {
+          orderId: dispute.order_id,
+          activityType: OrderActivityType.DisputeUpdated,
+          title: `Dispute Finalized (${dispute.formated_id}): Approved ₹${dispute.approved_amount}`,
+          remarks: dto.remarks?.trim() || null,
+          actorId: caller.id,
+          actorRole: caller.type,
+          metadata: {
+            dispute_id: id,
+            approved_amount: dispute.approved_amount,
+            status: DisputeStatus.PermissionGranted,
+          },
+        },
+        tx,
+      );
+
       return updated;
     });
   }
@@ -528,6 +565,22 @@ export class DisputeService {
       this.logger.log(
         `Dispute #${id} (${dispute.formated_id}) terminated/rejected by Admin #${caller.id}. Reason: "${dto.remarks.trim()}". 24-hour countdown for Order #${dispute.order_id} closure begins now.`,
       );
+      await this.orderActivityService.logActivitySafe(
+        {
+          orderId: dispute.order_id,
+          activityType: OrderActivityType.DisputeUpdated,
+          title: `Dispute Rejected (${dispute.formated_id})`,
+          remarks: dto.remarks.trim(),
+          actorId: caller.id,
+          actorRole: caller.type,
+          metadata: {
+            dispute_id: id,
+            status: DisputeStatus.Terminated,
+          },
+        },
+        tx,
+      );
+
       return updated;
     });
   }

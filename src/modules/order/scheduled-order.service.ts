@@ -11,6 +11,8 @@ import {
   OrderType,
   LocationCategory,
   LocationType,
+  OrderActivityType,
+  Role,
 } from '@prisma/client';
 import { v4 as uuidv4 } from 'uuid';
 import { CreateOrderDto } from './dto/create-order.dto';
@@ -20,6 +22,7 @@ import { MapsService } from 'src/services/maps/maps.service';
 import { LocationResponseDto } from '../location/dto/location-response.dto';
 import { DispatchService } from '../dispatch/dispatch.service';
 import { VoucherService } from '../voucher/voucher.service';
+import { OrderActivityService } from './order-activity.service';
 
 /** Minimum minutes in the future a booking must be scheduled (2 hours minimum advance notice). */
 const MIN_ADVANCE_MINUTES = 120;
@@ -35,6 +38,7 @@ export class ScheduledOrderService {
     private readonly _mapsService: MapsService,
     private readonly _dispatchService: DispatchService,
     private readonly _voucherService: VoucherService,
+    private readonly _orderActivityService: OrderActivityService,
   ) {}
 
   /**
@@ -153,6 +157,24 @@ export class ScheduledOrderService {
           pre_booked_images: payload.pre_booked_images,
         },
       });
+
+      await this._orderActivityService.logActivity(
+        {
+          orderId: order.id,
+          activityType: OrderActivityType.ScheduledOrderCreated,
+          title: `Scheduled Order Created (${order.formated_id})`,
+          actorId: customerId,
+          actorRole: Role.Customer,
+          metadata: {
+            scheduled_order_id: scheduledOrder.id,
+            vendor_id: assignment.vendorId,
+            driver_id: assignment.driverId,
+            vehicle_id: assignment.vehicleId,
+            scheduled_at: scheduledDate.toISOString(),
+          },
+        },
+        tx,
+      );
 
       // 4d. Persist order locations
       const orderLocations: any[] = [
@@ -275,6 +297,16 @@ export class ScheduledOrderService {
           status: OrderStatus.Cancelled,
           cancel_reason: reason ?? null,
         },
+      });
+
+      await this._orderActivityService.logActivitySafe({
+        orderId: row.promoted_order_id,
+        activityType: OrderActivityType.OrderCancelled,
+        title: 'Scheduled Order Cancelled',
+        remarks: reason ?? null,
+        actorId: customerId,
+        actorRole: Role.Customer,
+        metadata: { scheduled_order_id: id },
       });
     }
 

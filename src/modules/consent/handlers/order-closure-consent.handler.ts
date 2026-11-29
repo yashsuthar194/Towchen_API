@@ -3,19 +3,26 @@ import {
   NotFoundException,
   BadRequestException,
   Logger,
+  Optional,
 } from '@nestjs/common';
 import {
   ConsentType,
+  OrderActivityType,
   OrderStatus,
   Prisma,
   consent_request,
 } from '@prisma/client';
 import { IConsentActionHandler } from './consent-action-handler.interface';
+import { OrderActivityService } from '../../order/order-activity.service';
 
 @Injectable()
 export class OrderClosureConsentHandler implements IConsentActionHandler {
   readonly consentType = ConsentType.OrderClosure;
   private readonly logger = new Logger(OrderClosureConsentHandler.name);
+
+  constructor(
+    @Optional() private readonly orderActivityService?: OrderActivityService,
+  ) {}
 
   async execute(
     consent: consent_request,
@@ -52,6 +59,20 @@ export class OrderClosureConsentHandler implements IConsentActionHandler {
         status: OrderStatus.Closed,
       },
     });
+
+    await this.orderActivityService?.logActivitySafe(
+      {
+        orderId: consent.entity_id,
+        activityType: OrderActivityType.OrderClosed,
+        title: `Order Closed via Consent #${consent.id}`,
+        remarks: consent.title,
+        metadata: {
+          consent_id: consent.id,
+          previous_status: order.status,
+        },
+      },
+      tx,
+    );
 
     this.logger.log(
       `OrderClosure Consent #${consent.id} finalized: Order #${order.id} (${order.formated_id}) status transitioned from '${order.status}' to 'Closed'.`,

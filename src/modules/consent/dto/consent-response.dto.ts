@@ -51,6 +51,9 @@ export class ConsentResponseDto {
   @ApiProperty({ example: 1 })
   id: number;
 
+  @ApiProperty({ example: 'CNS0000001' })
+  formated_id: string;
+
   @ApiProperty({ enum: ConsentEntityType, example: ConsentEntityType.Order })
   entity_type: ConsentEntityType;
 

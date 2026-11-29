@@ -1,10 +1,11 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { PrismaService } from 'src/core/prisma/prisma.service';
-import { ScheduledOrderStatus, OrderStatus, scheduled_order } from '@prisma/client';
+import { ScheduledOrderStatus, OrderStatus, OrderActivityType, scheduled_order } from '@prisma/client';
 import { OrderCreationService } from './order-creation.service';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { OrderNotificationService } from './order-notification.service';
+import { OrderActivityService } from './order-activity.service';
 
 /**
  * Minutes of inactivity before a stuck "Processing" row is returned to "Pending".
@@ -31,6 +32,7 @@ export class ScheduledOrderProcessorService {
     private readonly _prisma: PrismaService,
     private readonly _orderCreationService: OrderCreationService,
     private readonly _notificationService: OrderNotificationService,
+    private readonly _orderActivityService: OrderActivityService,
   ) {}
 
   // ─── Main promotion job ────────────────────────────────────────────────────
@@ -137,6 +139,18 @@ export class ScheduledOrderProcessorService {
           await this._prisma.scheduled_order.update({
             where: { id: row.id },
             data: { status: ScheduledOrderStatus.Promoted },
+          });
+
+          await this._orderActivityService.logActivitySafe({
+            orderId: existingOrder.id,
+            activityType: OrderActivityType.ScheduledOrderPromoted,
+            title: 'Scheduled Order Activated (Scheduled -> Assigned)',
+            actorName: 'System',
+            metadata: {
+              scheduled_order_id: row.id,
+              driver_id: existingOrder.driver_id,
+              vendor_id: existingOrder.vendor_id,
+            },
           });
 
           if (existingOrder.driver_id) {

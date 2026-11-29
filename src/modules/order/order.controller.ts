@@ -142,6 +142,20 @@ export class OrderController {
   }
 
   /**
+   * GET /order/:id/activity
+   * Returns chronological activity logs for a specific order.
+   */
+  @Get(':id/activity')
+  @ApiOperation({
+    summary: 'Get order activity logs by ID',
+    description: 'Returns the chronological activity timeline for a single order.',
+  })
+  async getOrderActivities(@Param('id', ParseIntPipe) id: number): Promise<ResponseDto<any[]>> {
+    const activities = await this._orderService.getOrderActivitiesAsync(id);
+    return ResponseDto.retrieved('Order activity logs fetched successfully', activities);
+  }
+
+  /**
    * Get OTPs for a specific order (For Customers)
    */
   @Get(':id/otp')

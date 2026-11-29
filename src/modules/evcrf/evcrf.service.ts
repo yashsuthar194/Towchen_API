@@ -4,8 +4,9 @@ import { VehicleClassMappingService } from '../vehicle-class-mapping/vehicle-cla
 import { SubmitPickupEvcrfDto } from './dto/submit-pickup-evcrf.dto';
 import { AddDamageDto } from './dto/add-damage.dto';
 import { StorageService } from 'src/services/storage/storage.service';
-import { LocationType } from '@prisma/client';
+import { LocationType, OrderActivityType, Role } from '@prisma/client';
 import { EvcrfPrefillResponseDto } from './dto/evcrf-prefill-response.dto';
+import { OrderActivityService } from '../order/order-activity.service';
 
 @Injectable()
 export class EVCRFService {
@@ -13,6 +14,7 @@ export class EVCRFService {
     private readonly _prisma: PrismaService,
     private readonly _mappingService: VehicleClassMappingService,
     private readonly _storageService: StorageService,
+    private readonly _orderActivityService: OrderActivityService,
   ) {}
 
   async submitPickupEvcrfAsync(
@@ -159,6 +161,18 @@ export class EVCRFService {
         },
       });
 
+      await this._orderActivityService.logActivity(
+        {
+          orderId,
+          activityType: OrderActivityType.PickupEvcrfSubmitted,
+          title: 'Pickup EVCRF Submitted',
+          remarks: dto.remarks ?? null,
+          actorId: driverId,
+          actorRole: Role.Driver,
+        },
+        tx,
+      );
+
       return evcrf;
     });
   }
@@ -250,6 +264,22 @@ export class EVCRFService {
           is_physical_vcrf_for_dropoff: false,
         },
       });
+
+      await this._orderActivityService.logActivity(
+        {
+          orderId,
+          activityType: OrderActivityType.DropoffEvcrfSubmitted,
+          title: 'Dropoff EVCRF Submitted',
+          remarks: dto.remarks ?? null,
+          actorId: driverId,
+          actorRole: Role.Driver,
+          metadata: {
+            handover_name: dto.handover_name ?? null,
+            droping_type: dto.droping_type ?? null,
+          },
+        },
+        tx,
+      );
 
       return await tx.dropoff_evcrf.findUnique({
         where: { id: evcrf.id },

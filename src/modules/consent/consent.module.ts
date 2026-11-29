@@ -7,9 +7,10 @@ import { ConsentActionDispatcherService } from './handlers/consent-action-dispat
 import { OrderEditConsentHandler } from './handlers/order-edit-consent.handler';
 import { OrderClosureConsentHandler } from './handlers/order-closure-consent.handler';
 import { ConsentRoleGuard } from './guards/consent-role.guard';
+import { OrderActivityModule } from '../order/order-activity.module';
 
 @Module({
-  imports: [PrismaModule, JwtModule],
+  imports: [PrismaModule, JwtModule, OrderActivityModule],
   controllers: [ConsentController],
   providers: [
     ConsentService,

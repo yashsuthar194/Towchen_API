@@ -15,6 +15,9 @@ import {
   OrderOtpType,
   TransactionType,
   Prisma,
+  OrderActivityType,
+  Role,
+  ConsentEntityType,
 } from '@prisma/client';
 import { CallerService } from 'src/services/jwt/caller.service';
 import { WalletService } from '../wallet/wallet.service';
@@ -29,6 +32,7 @@ import {
   OrderListItemDto,
 } from './dto/order-list-response.dto';
 import { ReassignOrderDriverDto } from './dto/reassign-order-driver.dto';
+import { OrderActivityService } from './order-activity.service';
 
 @Injectable()
 export class OrderService {
@@ -40,6 +44,7 @@ export class OrderService {
     private readonly _orderCreationService: OrderCreationService,
     private readonly _storageService: StorageService,
     private readonly _dispatchService: DispatchService,
+    private readonly _orderActivityService: OrderActivityService,
   ) {}
 
   /**
@@ -99,6 +104,15 @@ export class OrderService {
     await this._prisma.order.update({
       where: { id: orderId },
       data: { status: OrderStatus.OtpPending },
+    });
+
+    await this._orderActivityService.logActivitySafe({
+      orderId,
+      activityType: OrderActivityType.OtpSent,
+      title: `${type === OrderOtpType.BREAKDOWN ? 'Pickup' : 'Dropoff'} OTP Sent`,
+      actorId: driverId,
+      actorRole: Role.Driver,
+      metadata: { otp_type: type },
     });
 
     // OTP is now generated and accessible via customer app (no SMS sent)
@@ -206,6 +220,26 @@ export class OrderService {
           tx,
         );
       }
+
+      const isBreakdown = type === OrderOtpType.BREAKDOWN;
+      await this._orderActivityService.logActivity(
+        {
+          orderId,
+          activityType: isBreakdown
+            ? OrderActivityType.OrderStarted
+            : OrderActivityType.OrderCompleted,
+          title: isBreakdown
+            ? 'Breakdown OTP Verified (Order In Progress)'
+            : 'Dropoff OTP Verified (Order Completed)',
+          actorId: driverId,
+          actorRole: Role.Driver,
+          metadata: {
+            otp_type: type,
+            new_status: isBreakdown ? OrderStatus.InProgress : OrderStatus.Completed,
+          },
+        },
+        tx,
+      );
     });
 
     const updatedOrder = await this._prisma.order.findUnique({
@@ -289,19 +323,49 @@ export class OrderService {
    * @param id Order ID
    */
   async getByIdAsync(id: number): Promise<OrderDetailDto> {
-    const order = await this._prisma.order.findUnique({
-      where: { id },
-      include: {
-        locations: true,
-        customer: true,
-        customer_vehicle: true,
-        driver: true,
-        vehicle: true,
-        vendor: true,
-        service: true,
-        sub_service: true,
-      },
-    });
+    const [order, consents] = await Promise.all([
+      this._prisma.order.findUnique({
+        where: { id },
+        include: {
+          locations: true,
+          customer: true,
+          customer_vehicle: true,
+          driver: true,
+          vehicle: true,
+          vendor: true,
+          service: true,
+          sub_service: true,
+          voucher: true,
+          scheduled_order: true,
+          pickup_evcrf: { include: { damages: true } },
+          dropoff_evcrf: true,
+          dispatches: {
+            orderBy: { rank: 'asc' },
+            include: {
+              vendor: {
+                select: {
+                  id: true,
+                  formated_id: true,
+                  vendor_name: true,
+                  organization_name: true,
+                },
+              },
+            },
+          },
+          disputes: {
+            orderBy: { created_at: 'desc' },
+          },
+          reviews: true,
+        },
+      }),
+      this._prisma.consent_request.findMany({
+        where: {
+          entity_type: ConsentEntityType.Order,
+          entity_id: id,
+        },
+        orderBy: { created_at: 'desc' },
+      }),
+    ]);
 
     if (!order) {
       throw new NotFoundException(`Order with ID ${id} not found`);
@@ -309,7 +373,26 @@ export class OrderService {
 
     this._formatOrderDriver(order);
 
-    return order as unknown as OrderDetailDto;
+    return {
+      ...order,
+      consents,
+    } as unknown as OrderDetailDto;
+  }
+
+  /**
+   * Returns chronological activity logs for an order.
+   */
+  async getOrderActivitiesAsync(id: number) {
+    const exists = await this._prisma.order.findUnique({
+      where: { id },
+      select: { id: true },
+    });
+
+    if (!exists) {
+      throw new NotFoundException(`Order with ID ${id} not found`);
+    }
+
+    return this._orderActivityService.getOrderActivitiesAsync(id);
   }
 
   /**
@@ -368,6 +451,21 @@ export class OrderService {
 
         // Start/End locations are no longer copied from the driver static profile.
         // The app will provide live tracking locations if needed.
+        await this._orderActivityService.logActivity(
+          {
+            orderId: id,
+            activityType: OrderActivityType.DriverAccepted,
+            title: 'Driver Accepted Order',
+            actorId: driver.id,
+            actorRole: Role.Driver,
+            actorName: driver.driver_name,
+            metadata: {
+              vendor_id: driver.vendor_id,
+              vehicle_id: driver.vehicle_id,
+            },
+          },
+          tx,
+        );
       });
 
       // 4. Dispatch cleanup — mark this vendor's round Accepted and cancel
@@ -477,6 +575,19 @@ export class OrderService {
         await tx.order_otp.deleteMany({
           where: { order_id: id },
         });
+
+        await this._orderActivityService.logActivity(
+          {
+            orderId: id,
+            activityType: OrderActivityType.DriverRejected,
+            title: 'Driver Cancelled / Released Order',
+            remarks: reason ?? null,
+            actorId: driverId,
+            actorRole: Role.Driver,
+            metadata: { previous_status: order.status, new_status: OrderStatus.New },
+          },
+          tx,
+        );
 
         return (await tx.order.findUnique({
           where: { id: updatedOrder.id },
@@ -724,6 +835,15 @@ export class OrderService {
       },
     });
 
+    await this._orderActivityService.logActivitySafe({
+      orderId,
+      activityType: OrderActivityType.ImagesUploaded,
+      title: `Uploaded ${urls.length} ${type.replace('_', ' ')} image(s)`,
+      actorId: driverId,
+      actorRole: Role.Driver,
+      metadata: { image_type: type, count: urls.length },
+    });
+
     return { urls };
   }
 
@@ -801,6 +921,18 @@ export class OrderService {
           ...(type === 'pickup' && { is_physical_vcrf_for_pickup: true }),
         },
       });
+
+      await this._orderActivityService.logActivity(
+        {
+          orderId,
+          activityType: OrderActivityType.ImagesUploaded,
+          title: `Physical ${type === 'pickup' ? 'Pickup' : 'Dropoff'} VCRF Uploaded`,
+          actorId: driverId,
+          actorRole: Role.Driver,
+          metadata: { vcrf_type: type },
+        },
+        tx,
+      );
     });
 
     return { url: res.url };
@@ -1437,6 +1569,21 @@ export class OrderService {
         remarks: order.remarks ? `${order.remarks} | ${auditRemark}` : auditRemark,
       },
       include: this._buildOrderListInclude(),
+    });
+
+    await this._orderActivityService.logActivitySafe({
+      orderId,
+      activityType: OrderActivityType.DriverReassigned,
+      title: `Driver Reassigned to ${driver.driver_name}`,
+      remarks: dto.reason ?? null,
+      actorId: adminId ?? null,
+      actorRole: adminId ? Role.Admin : null,
+      metadata: {
+        previous_driver_id: order.driver_id,
+        new_driver_id: dto.driver_id,
+        vendor_id: vendorId,
+        vehicle_id: vehicleId,
+      },
     });
 
     // Notify new driver

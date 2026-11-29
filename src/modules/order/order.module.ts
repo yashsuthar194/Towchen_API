@@ -22,6 +22,7 @@ import { StorageModule } from 'src/services/storage/storage.module';
 import { EVCRFModule } from '../evcrf/evcrf.module';
 import { VehicleClassMappingModule } from '../vehicle-class-mapping/vehicle-class-mapping.module';
 import { DispatchModule } from '../dispatch/dispatch.module';
+import { OrderActivityModule } from './order-activity.module';
 
 @Module({
   imports: [
@@ -34,6 +35,7 @@ import { DispatchModule } from '../dispatch/dispatch.module';
     EVCRFModule,
     VehicleClassMappingModule,
     DispatchModule, // Phase 4 — provides DispatchService.rankVendorsByProximityAsync
+    OrderActivityModule,
   ],
   controllers: [
     OrderController,
@@ -53,7 +55,7 @@ import { DispatchModule } from '../dispatch/dispatch.module';
     OrderDispatchEscalationService,    // Phase 6 — 2-minute escalation cron
     OrderClosureSchedulerService,      // Phase 7 — 24h Order Closure & CMS generator
   ],
-  exports: [OrderService, OrderCreationService, OrderGateway, OrderDispatchService, OrderClosureSchedulerService],
+  exports: [OrderService, OrderCreationService, OrderGateway, OrderDispatchService, OrderClosureSchedulerService, OrderActivityModule],
 })
 export class OrderModule {}
 

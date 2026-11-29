@@ -3,18 +3,25 @@ import {
   NotFoundException,
   BadRequestException,
   Logger,
+  Optional,
 } from '@nestjs/common';
 import {
   ConsentType,
+  OrderActivityType,
   Prisma,
   consent_request,
 } from '@prisma/client';
 import { IConsentActionHandler } from './consent-action-handler.interface';
+import { OrderActivityService } from '../../order/order-activity.service';
 
 @Injectable()
 export class OrderEditConsentHandler implements IConsentActionHandler {
   readonly consentType = ConsentType.OrderEdit;
   private readonly logger = new Logger(OrderEditConsentHandler.name);
+
+  constructor(
+    @Optional() private readonly orderActivityService?: OrderActivityService,
+  ) {}
 
   async execute(
     consent: consent_request,
@@ -149,6 +156,20 @@ export class OrderEditConsentHandler implements IConsentActionHandler {
       where: { id: consent.entity_id },
       data: updateData,
     });
+
+    await this.orderActivityService?.logActivitySafe(
+      {
+        orderId: consent.entity_id,
+        activityType: OrderActivityType.OrderEdited,
+        title: `Order Edited via Consent #${consent.id}`,
+        remarks: consent.title,
+        metadata: {
+          consent_id: consent.id,
+          changed_fields: Object.keys(payload),
+        },
+      },
+      tx,
+    );
 
     this.logger.log(
       `Consent #${consent.id} successfully executed: Order #${consent.entity_id} updated with fields: [${Object.keys(payload).join(', ')}]`,
