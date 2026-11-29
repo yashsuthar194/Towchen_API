@@ -4,6 +4,7 @@ import {
   BadRequestException,
   ForbiddenException,
   Logger,
+  Optional,
 } from '@nestjs/common';
 import { PrismaService } from 'src/core/prisma/prisma.service';
 import { StorageService } from 'src/services/storage/storage.service';
@@ -35,7 +36,7 @@ export class DisputeService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly storageService: StorageService,
-    private readonly orderActivityService: OrderActivityService,
+    @Optional() private readonly orderActivityService?: OrderActivityService,
   ) {}
 
   // ─────────────────────────────────────────────────────────────────────────
@@ -237,7 +238,7 @@ export class DisputeService {
         `Dispute #${createdDispute.id} (${createdDispute.formated_id}) created for Order #${order.id} by Vendor #${vendorId}. Type: ${dto.dispute_type}, Demanded: ₹${dto.demanded_amount}. CMS Auto-Creation is now paused.`,
       );
 
-      await this.orderActivityService.logActivitySafe(
+      await this.orderActivityService?.logActivitySafe(
         {
           orderId: order.id,
           activityType: OrderActivityType.DisputeRequested,
@@ -481,7 +482,7 @@ export class DisputeService {
       this.logger.log(
         `Dispute #${id} (${dispute.formated_id}) finalized at Step 4 by Admin #${caller.id}. Status: PermissionGranted, Approved Amount: ₹${dispute.approved_amount}. 24-hour countdown for Order #${dispute.order_id} closure begins now.`,
       );
-      await this.orderActivityService.logActivitySafe(
+      await this.orderActivityService?.logActivitySafe(
         {
           orderId: dispute.order_id,
           activityType: OrderActivityType.DisputeUpdated,
@@ -565,7 +566,7 @@ export class DisputeService {
       this.logger.log(
         `Dispute #${id} (${dispute.formated_id}) terminated/rejected by Admin #${caller.id}. Reason: "${dto.remarks.trim()}". 24-hour countdown for Order #${dispute.order_id} closure begins now.`,
       );
-      await this.orderActivityService.logActivitySafe(
+      await this.orderActivityService?.logActivitySafe(
         {
           orderId: dispute.order_id,
           activityType: OrderActivityType.DisputeUpdated,
