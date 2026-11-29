@@ -13,6 +13,7 @@ import { CreateDealerPackageOrderDto, UploadInspectionDto } from './dto/create-d
 import { UpdatePackageUsageDto } from './dto/update-package-usage.dto';
 import { DealerPackageOrderQueryDto } from './dto/dealer-package-order-query.dto';
 import { CarSegment, DealerPackageStatus, Prisma } from '@prisma/client';
+import { resolveCarSegmentFromMake } from '../../shared/helper/vehicle-segment-helper';
 
 export interface InspectionFiles {
   image_front?: Express.Multer.File;
@@ -84,11 +85,14 @@ export class DealerPackageOrderService {
       throw new NotFoundException('Selected dealer package plan is invalid or inactive.');
     }
 
-    // 4. Resolve price based on car segment
+    // 4. Resolve price based on car segment (auto-detect from vehicle make if matched)
+    const detectedSegment = resolveCarSegmentFromMake(dto.vehicle_make);
+    const effectiveSegment = detectedSegment || dto.car_segment || CarSegment.Basic;
+
     let amount = plan.price_basic;
-    if (dto.car_segment === CarSegment.Standard) {
+    if (effectiveSegment === CarSegment.Standard) {
       amount = plan.price_standard;
-    } else if (dto.car_segment === CarSegment.Premium) {
+    } else if (effectiveSegment === CarSegment.Premium) {
       amount = plan.price_premium;
     }
 
@@ -183,7 +187,7 @@ export class DealerPackageOrderService {
           registration_year: Number(dto.registration_year),
           chassis_number: dto.chassis_number.toUpperCase().trim(),
           current_odometer_reading: Number(dto.current_odometer_reading),
-          car_segment: dto.car_segment,
+          car_segment: effectiveSegment,
           image_front: frontUrl,
           image_rear: rearUrl,
           image_left: leftUrl,
@@ -230,7 +234,7 @@ export class DealerPackageOrderService {
           vehicle_id: vehicle.id,
           package_plan_id: plan.id,
           plan_name: plan.name,
-          car_segment: dto.car_segment,
+          car_segment: effectiveSegment,
           amount,
           payout_percentage: payoutPercentage,
           payout_amount: payoutAmount,
