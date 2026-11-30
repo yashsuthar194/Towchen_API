@@ -260,8 +260,33 @@ export class CreateOrderV2Dto {
   @IsString({ message: 'scheduled_at must be a string' })
   scheduled_at?: string;
 
-  /** Exactly 4 pre-booked images required from customer */
-  @ApiProperty({ type: 'array', items: { type: 'string', format: 'binary' }, description: 'Exactly 4 pre-booked images' })
+  /** Front view image of the vehicle */
+  @ApiProperty({ type: 'string', format: 'binary', description: 'Front view image of the vehicle' })
   @IsOptional()
-  pre_booked_images?: Express.Multer.File[];
+  front_image?: Express.Multer.File;
+
+  /** Back view image of the vehicle */
+  @ApiProperty({ type: 'string', format: 'binary', description: 'Back view image of the vehicle' })
+  @IsOptional()
+  back_image?: Express.Multer.File;
+
+  /** Right side view image of the vehicle */
+  @ApiProperty({ type: 'string', format: 'binary', description: 'Right side view image of the vehicle' })
+  @IsOptional()
+  right_image?: Express.Multer.File;
+
+  /** Left side view image of the vehicle */
+  @ApiProperty({ type: 'string', format: 'binary', description: 'Left side view image of the vehicle' })
+  @IsOptional()
+  left_image?: Express.Multer.File;
+
+  /** Odometer reading image of the vehicle */
+  @ApiProperty({ type: 'string', format: 'binary', description: 'Odometer reading image of the vehicle' })
+  @IsOptional()
+  odometer_image?: Express.Multer.File;
+
+  /** Dashboard view image of the vehicle */
+  @ApiProperty({ type: 'string', format: 'binary', description: 'Dashboard view image of the vehicle' })
+  @IsOptional()
+  dashboard_image?: Express.Multer.File;
 }

@@ -17,6 +17,7 @@ import {
   Prisma,
   Role,
   VehicleStatus,
+  AvailabilityStatus,
 } from '@prisma/client';
 import { PrismaService } from 'src/core/prisma/prisma.service';
 import { JwtPayload } from 'src/services/jwt/interfaces/jwt-payload.interface';
@@ -188,16 +189,23 @@ export class ConsentService {
       );
     }
 
-    // 3. Verify proposed_payload is non-empty
-    const payload = dto.proposed_payload || {};
-    const hasDefinedChanges = Object.values(payload).some(
+    // 3. Verify proposed_payload is non-empty (auto-populate default payload for VehicleActivation if empty)
+    let proposedPayload: Record<string, any> = dto.proposed_payload || {};
+    const hasDefinedChanges = Object.values(proposedPayload).some(
       (val) => val !== undefined && val !== null,
     );
 
     if (!hasDefinedChanges) {
-      throw new BadRequestException(
-        'At least one valid field modification must be provided in proposed_payload.',
-      );
+      if (dto.consent_type === ConsentType.VehicleActivation) {
+        proposedPayload = {
+          status: VehicleStatus.Available,
+          availability_status: AvailabilityStatus.Available,
+        };
+      } else {
+        throw new BadRequestException(
+          'At least one valid field modification must be provided in proposed_payload.',
+        );
+      }
     }
 
     let originalPayload: Record<string, any> | null = null;
@@ -402,7 +410,7 @@ export class ConsentService {
           consent_type: dto.consent_type,
           title: dto.title.trim(),
           description: dto.description?.trim() || null,
-          proposed_payload: dto.proposed_payload as any,
+          proposed_payload: proposedPayload as any,
           original_payload: (originalPayload as Prisma.InputJsonValue) ?? Prisma.JsonNull,
           status: ConsentStatus.PendingApproval,
           current_step: ConsentStep.Approval,

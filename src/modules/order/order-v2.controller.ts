@@ -1,6 +1,6 @@
 import { Controller, Post, Body, UseGuards, Get, Param, ParseIntPipe, Delete, Query, BadRequestException, UseInterceptors, UploadedFiles } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiParam, ApiQuery, ApiConsumes } from '@nestjs/swagger';
-import { FilesInterceptor } from '@nestjs/platform-express';
+import { FileFieldsInterceptor } from '@nestjs/platform-express';
 import { StorageService } from 'src/services/storage/storage.service';
 import { v4 as uuidv4 } from 'uuid';
 import { JwtAuthGuard } from 'src/services/jwt/guards/jwt-auth.guard';
@@ -13,6 +13,18 @@ import { OrderDetailDto } from './dto/order-detail.dto';
 import { ScheduledOrderDetailDto } from './dto/scheduled-order-detail.dto';
 import { ScheduledOrderService } from './scheduled-order.service';
 import { CallerService } from 'src/services/jwt/caller.service';
+
+const PRE_BOOKED_IMAGE_FIELDS = [
+  'front_image',
+  'back_image',
+  'right_image',
+  'left_image',
+  'odometer_image',
+  'dashboard_image',
+] as const;
+
+type PreBookedImageField = (typeof PRE_BOOKED_IMAGE_FIELDS)[number];
+type UploadedPreBookedFiles = Partial<Record<PreBookedImageField, Express.Multer.File[]>>;
 
 @ApiTags('Order V2')
 @Controller('v2/order')
@@ -37,7 +49,11 @@ export class OrderV2Controller {
    */
   @Post()
   @ApiConsumes('multipart/form-data')
-  @UseInterceptors(FilesInterceptor('pre_booked_images', 4))
+  @UseInterceptors(
+    FileFieldsInterceptor(
+      PRE_BOOKED_IMAGE_FIELDS.map((name) => ({ name, maxCount: 1 })),
+    ),
+  )
   @ApiOperation({
     summary: 'Create an immediate order or schedule one for later (V2 Flat Input)',
     description:
@@ -50,25 +66,31 @@ export class OrderV2Controller {
   @ApiResponseDto(OrderDetailDto, false, 201)
   async create(
     @Body() dto: CreateOrderV2Dto,
-    @UploadedFiles() files: Express.Multer.File[],
+    @UploadedFiles() files: UploadedPreBookedFiles,
   ): Promise<ResponseDto<OrderDetailDto | ScheduledOrderDetailDto>> {
-    if (!files || files.length !== 4) {
-      throw new BadRequestException('Exactly 4 pre-booked images are required.');
+    const missingFields = PRE_BOOKED_IMAGE_FIELDS.filter(
+      (field) => !files?.[field]?.[0],
+    );
+    if (missingFields.length > 0) {
+      throw new BadRequestException(
+        `Missing required vehicle images: ${missingFields.join(', ')}.`,
+      );
     }
 
-    // Upload files to storage
+    const batchId = uuidv4();
     const uploadedUrls = await Promise.all(
-      files.map((file, index) =>
-        this._storageService
+      PRE_BOOKED_IMAGE_FIELDS.map((field) => {
+        const file = files[field]![0];
+        return this._storageService
           .uploadFileAsync({
             buffer: file.buffer,
             originalName: file.originalname,
             mimeType: file.mimetype,
             size: file.size,
-            folderPath: `order/pre_booked/${uuidv4()}/${index}`,
+            folderPath: `order/pre_booked/${batchId}/${field}`,
           })
-          .then((res) => res.url),
-      ),
+          .then((res) => res.url);
+      }),
     );
 
     const createOrderDto = this.mapToCreateOrderDto(dto);
