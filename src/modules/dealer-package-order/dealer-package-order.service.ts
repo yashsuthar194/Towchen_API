@@ -85,9 +85,9 @@ export class DealerPackageOrderService {
       throw new NotFoundException('Selected dealer package plan is invalid or inactive.');
     }
 
-    // 4. Resolve price based on car segment (auto-detect from vehicle make if matched)
+    // 4. Resolve price based on car segment (respect dealer selected segment, fallback to detected from make)
     const detectedSegment = resolveCarSegmentFromMake(dto.vehicle_make);
-    const effectiveSegment = detectedSegment || dto.car_segment || CarSegment.Basic;
+    const effectiveSegment = dto.car_segment || detectedSegment || CarSegment.Basic;
 
     let amount = plan.price_basic;
     if (effectiveSegment === CarSegment.Standard) {
