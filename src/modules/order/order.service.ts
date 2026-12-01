@@ -33,6 +33,7 @@ import {
 } from './dto/order-list-response.dto';
 import { ReassignOrderDriverDto } from './dto/reassign-order-driver.dto';
 import { OrderActivityService } from './order-activity.service';
+import { getStaticOrderDetail999 } from './mocks/static-order-detail.mock';
 
 @Injectable()
 export class OrderService {
@@ -323,6 +324,11 @@ export class OrderService {
    * @param id Order ID
    */
   async getByIdAsync(id: number): Promise<OrderDetailDto> {
+    // TODO: Remove static mock for order ID 999 once frontend binding is complete
+    if (id === 999) {
+      return getStaticOrderDetail999();
+    }
+
     const order = await this._prisma.order.findUnique({
       where: { id },
       include: {
@@ -334,7 +340,19 @@ export class OrderService {
         vendor: true,
         service: true,
         sub_service: true,
-        voucher: true,
+        voucher: {
+          include: {
+            creator: {
+              select: {
+                id: true,
+                formated_id: true,
+                full_name: true,
+                email: true,
+                number: true,
+              },
+            },
+          },
+        },
         scheduled_order: true,
         pickup_evcrf: { include: { damages: true } },
         dropoff_evcrf: true,

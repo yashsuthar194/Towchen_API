@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { OrderStatus, LocationType, OrderOtpType } from '@prisma/client';
+import { OrderStatus, OrderType, LocationType, OrderOtpType } from '@prisma/client';
 import { ServiceDto, SubServiceDto } from '../../vendor/dto/service.dto';
 import {
   CustomerDetailDto,
@@ -122,4 +122,82 @@ export class OrderDetailDto {
 
   @ApiPropertyOptional({ description: 'Job card type for this order (VCRF or EVCRF)', example: 'VCRF', enum: ['VCRF', 'EVCRF'], nullable: true })
   job_card_type?: string | null;
+
+  @ApiPropertyOptional({ enum: OrderType })
+  type?: OrderType;
+
+  @ApiPropertyOptional({ nullable: true })
+  assign_time?: Date | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  start_time?: Date | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  completion_time?: Date | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  cancel_reason?: string | null;
+
+  @ApiPropertyOptional()
+  updated_at?: Date;
+
+  @ApiPropertyOptional({ type: [String] })
+  pre_booked_images?: string[];
+
+  @ApiPropertyOptional({ type: [String] })
+  pre_pickup_images?: string[];
+
+  @ApiPropertyOptional({ type: [String] })
+  post_pickup_images?: string[];
+
+  @ApiPropertyOptional({ type: [String] })
+  dropoff_images?: string[];
+
+  @ApiPropertyOptional()
+  is_physical_vcrf_for_pickup?: boolean;
+
+  @ApiPropertyOptional()
+  is_physical_vcrf_for_dropoff?: boolean;
+
+  @ApiPropertyOptional({ nullable: true })
+  physical_pickup_vcrf_image?: string | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  physical_dropoff_vcrf_image?: string | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  applied_voucher_id?: number | null;
+
+  @ApiPropertyOptional()
+  discount_amount?: number;
+
+  @ApiPropertyOptional({ nullable: true })
+  final_amount?: number | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  scheduled_order_id?: number | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  vendor?: any | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  vehicle?: any | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  voucher?: any | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  scheduled_order?: any | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  pickup_evcrf?: any | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  dropoff_evcrf?: any | null;
+
+  @ApiPropertyOptional({ type: [Object] })
+  dispatches?: any[];
+
+  @ApiPropertyOptional({ type: [Object] })
+  reviews?: any[];
 }
