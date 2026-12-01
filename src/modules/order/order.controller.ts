@@ -156,6 +156,36 @@ export class OrderController {
   }
 
   /**
+   * GET /order/:id/consents
+   * Returns all CMS consent requests for a specific order.
+   */
+  @Get(':id/consents')
+  @ApiOperation({
+    summary: 'Get order consents (CMS) by ID',
+    description: 'Returns all consent requests linked to a single order.',
+  })
+  @ApiParam({ name: 'id', description: 'Numeric ID of the order', example: 1 })
+  async getOrderConsents(@Param('id', ParseIntPipe) id: number): Promise<ResponseDto<any[]>> {
+    const consents = await this._orderService.getOrderConsentsAsync(id);
+    return ResponseDto.retrieved('Order consents fetched successfully', consents);
+  }
+
+  /**
+   * GET /order/:id/disputes
+   * Returns all DMS dispute requests for a specific order.
+   */
+  @Get(':id/disputes')
+  @ApiOperation({
+    summary: 'Get order disputes (DMS) by ID',
+    description: 'Returns all dispute requests linked to a single order.',
+  })
+  @ApiParam({ name: 'id', description: 'Numeric ID of the order', example: 1 })
+  async getOrderDisputes(@Param('id', ParseIntPipe) id: number): Promise<ResponseDto<any[]>> {
+    const disputes = await this._orderService.getOrderDisputesAsync(id);
+    return ResponseDto.retrieved('Order disputes fetched successfully', disputes);
+  }
+
+  /**
    * Get OTPs for a specific order (For Customers)
    */
   @Get(':id/otp')

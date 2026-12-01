@@ -323,49 +323,37 @@ export class OrderService {
    * @param id Order ID
    */
   async getByIdAsync(id: number): Promise<OrderDetailDto> {
-    const [order, consents] = await Promise.all([
-      this._prisma.order.findUnique({
-        where: { id },
-        include: {
-          locations: true,
-          customer: true,
-          customer_vehicle: true,
-          driver: true,
-          vehicle: true,
-          vendor: true,
-          service: true,
-          sub_service: true,
-          voucher: true,
-          scheduled_order: true,
-          pickup_evcrf: { include: { damages: true } },
-          dropoff_evcrf: true,
-          dispatches: {
-            orderBy: { rank: 'asc' },
-            include: {
-              vendor: {
-                select: {
-                  id: true,
-                  formated_id: true,
-                  vendor_name: true,
-                  organization_name: true,
-                },
+    const order = await this._prisma.order.findUnique({
+      where: { id },
+      include: {
+        locations: true,
+        customer: true,
+        customer_vehicle: true,
+        driver: true,
+        vehicle: true,
+        vendor: true,
+        service: true,
+        sub_service: true,
+        voucher: true,
+        scheduled_order: true,
+        pickup_evcrf: { include: { damages: true } },
+        dropoff_evcrf: true,
+        dispatches: {
+          orderBy: { rank: 'asc' },
+          include: {
+            vendor: {
+              select: {
+                id: true,
+                formated_id: true,
+                vendor_name: true,
+                organization_name: true,
               },
             },
           },
-          disputes: {
-            orderBy: { created_at: 'desc' },
-          },
-          reviews: true,
         },
-      }),
-      this._prisma.consent_request.findMany({
-        where: {
-          entity_type: ConsentEntityType.Order,
-          entity_id: id,
-        },
-        orderBy: { created_at: 'desc' },
-      }),
-    ]);
+        reviews: true,
+      },
+    });
 
     if (!order) {
       throw new NotFoundException(`Order with ID ${id} not found`);
@@ -373,16 +361,10 @@ export class OrderService {
 
     this._formatOrderDriver(order);
 
-    return {
-      ...order,
-      consents,
-    } as unknown as OrderDetailDto;
+    return order as unknown as OrderDetailDto;
   }
 
-  /**
-   * Returns chronological activity logs for an order.
-   */
-  async getOrderActivitiesAsync(id: number) {
+  private async _assertOrderExists(id: number): Promise<void> {
     const exists = await this._prisma.order.findUnique({
       where: { id },
       select: { id: true },
@@ -391,8 +373,39 @@ export class OrderService {
     if (!exists) {
       throw new NotFoundException(`Order with ID ${id} not found`);
     }
+  }
 
+  /**
+   * Returns chronological activity logs for an order.
+   */
+  async getOrderActivitiesAsync(id: number) {
+    await this._assertOrderExists(id);
     return this._orderActivityService.getOrderActivitiesAsync(id);
+  }
+
+  /**
+   * Returns all consent requests (CMS) associated with an order.
+   */
+  async getOrderConsentsAsync(id: number) {
+    await this._assertOrderExists(id);
+    return this._prisma.consent_request.findMany({
+      where: {
+        entity_type: ConsentEntityType.Order,
+        entity_id: id,
+      },
+      orderBy: { created_at: 'desc' },
+    });
+  }
+
+  /**
+   * Returns all dispute requests (DMS) associated with an order.
+   */
+  async getOrderDisputesAsync(id: number) {
+    await this._assertOrderExists(id);
+    return this._prisma.dispute_request.findMany({
+      where: { order_id: id },
+      orderBy: { created_at: 'desc' },
+    });
   }
 
   /**
