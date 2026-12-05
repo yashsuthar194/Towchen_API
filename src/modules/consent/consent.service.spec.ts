@@ -395,14 +395,28 @@ describe('ConsentService', () => {
   });
 
   describe('Query methods: findById and getAuditLogs', () => {
-    it('findById should return consent record without audit logs', async () => {
+    it('findById should return consent record with action', async () => {
       const mockConsent = { id: 1, status: ConsentStatus.PendingApproval };
       prisma.consent_request.findUnique.mockResolvedValue(mockConsent);
 
       const result = await service.findById(1);
-      expect(result).toEqual(mockConsent);
+      expect(result).toEqual({
+        ...mockConsent,
+        action: ConsentAction.Approve,
+      });
       expect(prisma.consent_request.findUnique).toHaveBeenCalledWith({
         where: { id: 1 },
+      });
+    });
+
+    it('findById should return null action when PermissionGranted', async () => {
+      const mockConsent = { id: 2, status: ConsentStatus.PermissionGranted };
+      prisma.consent_request.findUnique.mockResolvedValue(mockConsent);
+
+      const result = await service.findById(2);
+      expect(result).toEqual({
+        ...mockConsent,
+        action: null,
       });
     });
 

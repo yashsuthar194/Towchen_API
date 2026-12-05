@@ -105,6 +105,14 @@ export class ConsentResponseDto {
 
   @ApiPropertyOptional({ type: [ConsentAuditLogResponseDto] })
   audit_logs?: ConsentAuditLogResponseDto[];
+
+  @ApiPropertyOptional({
+    enum: ConsentAction,
+    nullable: true,
+    description: 'Next forward action for the current step (Approve, Verify, Finalize, or null if terminal)',
+    example: ConsentAction.Approve,
+  })
+  action?: ConsentAction | null;
 }
 
 export class ConsentListResponseDto {

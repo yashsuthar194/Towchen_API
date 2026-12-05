@@ -1624,6 +1624,7 @@ enum ConsentType {
   OrderFinance
   VendorRegistration
   DriverRegistration
+  DriverActivation
   VehicleRegistration
   VehicleActivation
   SubscriptionPlanReview

@@ -17,6 +17,7 @@ import {
   Prisma,
   Role,
   VehicleStatus,
+  DriverStatus,
   AvailabilityStatus,
 } from '@prisma/client';
 import { PrismaService } from 'src/core/prisma/prisma.service';
@@ -48,6 +49,7 @@ export const ENTITY_CONSENT_TYPE_MAP: Record<
   ],
   [ConsentEntityType.Driver]: [
     { type: ConsentType.DriverRegistration, label: 'New Driver Registration' },
+    { type: ConsentType.DriverActivation, label: 'Driver Activation Request' },
   ],
   [ConsentEntityType.Vehicle]: [
     { type: ConsentType.VehicleRegistration, label: 'New Vehicle Registration' },
@@ -80,6 +82,7 @@ const VENDOR_ALLOWED_CONSENT_TYPES = new Set<ConsentType>([
   ConsentType.OrderEdit,
   ConsentType.OrderClosure,
   ConsentType.DriverRegistration,
+  ConsentType.DriverActivation,
   ConsentType.VehicleRegistration,
   ConsentType.VehicleActivation,
   ConsentType.VendorWalletSettlement,
@@ -181,6 +184,7 @@ export class ConsentService {
       ConsentType.OrderFinance,
       ConsentType.VendorWalletSettlement,
       ConsentType.VehicleActivation,
+      ConsentType.DriverActivation,
     ]);
 
     if (typesRequiringEntityId.has(dto.consent_type) && !dto.entity_id) {
@@ -199,6 +203,11 @@ export class ConsentService {
       if (dto.consent_type === ConsentType.VehicleActivation) {
         proposedPayload = {
           status: VehicleStatus.Available,
+          availability_status: AvailabilityStatus.Available,
+        };
+      } else if (dto.consent_type === ConsentType.DriverActivation) {
+        proposedPayload = {
+          status: DriverStatus.Available,
           availability_status: AvailabilityStatus.Available,
         };
       } else {
@@ -300,6 +309,19 @@ export class ConsentService {
           throw new ForbiddenException(
             'You can only request consent for drivers belonging to your vendor account.',
           );
+        }
+
+        if (dto.consent_type === ConsentType.DriverActivation) {
+          if (driver.is_deleted) {
+            throw new BadRequestException(
+              `Cannot request activation for deleted Driver #${dto.entity_id}.`,
+            );
+          }
+          if (driver.status === DriverStatus.Available) {
+            throw new BadRequestException(
+              `Driver #${dto.entity_id} is already approved and available.`,
+            );
+          }
         }
 
         originalPayload = {
@@ -910,7 +932,26 @@ export class ConsentService {
       throw new NotFoundException(`Consent request with ID ${id} was not found.`);
     }
 
-    return consent;
+    return {
+      ...consent,
+      action: this.getNextAction(consent.status),
+    };
+  }
+
+  /**
+   * Returns the next forward action for a given consent status.
+   */
+  private getNextAction(status: ConsentStatus): ConsentAction | null {
+    switch (status) {
+      case ConsentStatus.PendingApproval:
+        return ConsentAction.Approve;
+      case ConsentStatus.PendingVerification:
+        return ConsentAction.Verify;
+      case ConsentStatus.PendingFinalization:
+        return ConsentAction.Finalize;
+      default:
+        return null;
+    }
   }
 
   async getAuditLogs(id: number) {
