@@ -914,8 +914,38 @@ export class ConsentService {
       this.prisma.consent_request.count({ where }),
     ]);
 
+    const adminIds = Array.from(
+      new Set(
+        items
+          .map((item) => item.audit_logs?.[0])
+          .filter(
+            (log) =>
+              log &&
+              (log.performed_by_role === Role.Admin ||
+                log.performed_by_role === Role.SuperAdmin),
+          )
+          .map((log) => log.performed_by_id),
+      ),
+    );
+
+    const adminNameMap = await this.getAdminNameMap(adminIds);
+
+    const enrichedItems = items.map((item) => {
+      const latestLog = item.audit_logs?.[0];
+      const isAdminLog =
+        latestLog &&
+        (latestLog.performed_by_role === Role.Admin ||
+          latestLog.performed_by_role === Role.SuperAdmin);
+      return {
+        ...item,
+        last_actioned_admin_name: isAdminLog
+          ? adminNameMap.get(latestLog.performed_by_id) ?? null
+          : null,
+      };
+    });
+
     return {
-      items,
+      items: enrichedItems,
       page,
       limit,
       total,
@@ -932,9 +962,28 @@ export class ConsentService {
       throw new NotFoundException(`Consent request with ID ${id} was not found.`);
     }
 
+    const latestAdminLog = await this.prisma.consent_audit_log.findFirst({
+      where: {
+        consent_request_id: id,
+        performed_by_role: { in: [Role.Admin, Role.SuperAdmin] },
+      },
+      orderBy: { created_at: 'desc' },
+      select: { performed_by_id: true },
+    });
+
+    let lastActionedAdminName: string | null = null;
+    if (latestAdminLog) {
+      const admin = await this.prisma.admin.findUnique({
+        where: { id: latestAdminLog.performed_by_id },
+        select: { name: true },
+      });
+      lastActionedAdminName = admin?.name ?? null;
+    }
+
     return {
       ...consent,
       action: this.getNextAction(consent.status),
+      last_actioned_admin_name: lastActionedAdminName,
     };
   }
 
@@ -964,10 +1013,80 @@ export class ConsentService {
       throw new NotFoundException(`Consent request with ID ${id} was not found.`);
     }
 
-    return this.prisma.consent_audit_log.findMany({
+    const logs = await this.prisma.consent_audit_log.findMany({
       where: { consent_request_id: id },
       orderBy: { created_at: 'asc' },
     });
+
+    const adminIds = Array.from(
+      new Set(
+        logs
+          .filter(
+            (l) =>
+              l.performed_by_role === Role.Admin ||
+              l.performed_by_role === Role.SuperAdmin,
+          )
+          .map((l) => l.performed_by_id),
+      ),
+    );
+    const vendorIds = Array.from(
+      new Set(
+        logs
+          .filter((l) => l.performed_by_role === Role.Vendor)
+          .map((l) => l.performed_by_id),
+      ),
+    );
+
+    const [adminNameMap, vendorNameMap] = await Promise.all([
+      this.getAdminNameMap(adminIds),
+      this.getVendorNameMap(vendorIds),
+    ]);
+
+    return logs.map((log) => {
+      let performedByName: string | null = null;
+      if (
+        log.performed_by_role === Role.Admin ||
+        log.performed_by_role === Role.SuperAdmin
+      ) {
+        performedByName = adminNameMap.get(log.performed_by_id) ?? null;
+      } else if (log.performed_by_role === Role.Vendor) {
+        performedByName = vendorNameMap.get(log.performed_by_id) ?? null;
+      }
+      return {
+        ...log,
+        performed_by_name: performedByName,
+      };
+    });
+  }
+
+  private async getAdminNameMap(ids: number[]): Promise<Map<number, string>> {
+    const map = new Map<number, string>();
+    if (ids.length === 0) return map;
+
+    const admins = await this.prisma.admin.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, name: true },
+    });
+
+    for (const admin of admins) {
+      map.set(admin.id, admin.name);
+    }
+    return map;
+  }
+
+  private async getVendorNameMap(ids: number[]): Promise<Map<number, string>> {
+    const map = new Map<number, string>();
+    if (ids.length === 0) return map;
+
+    const vendors = await this.prisma.vendor.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, vendor_name: true, organization_name: true },
+    });
+
+    for (const vendor of vendors) {
+      map.set(vendor.id, vendor.vendor_name || vendor.organization_name);
+    }
+    return map;
   }
 
   /**

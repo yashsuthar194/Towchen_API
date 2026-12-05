@@ -34,6 +34,13 @@ export class ConsentAuditLogResponseDto {
   @ApiProperty({ example: 'Admin' })
   performed_by_role: string;
 
+  @ApiPropertyOptional({
+    nullable: true,
+    description: 'Display name of the Admin or Vendor who performed this action',
+    example: 'Vijay Rajput',
+  })
+  performed_by_name?: string | null;
+
   @ApiProperty({ enum: ConsentRole, example: ConsentRole.Approver })
   actor_consent_role: ConsentRole;
 
@@ -113,6 +120,13 @@ export class ConsentResponseDto {
     example: ConsentAction.Approve,
   })
   action?: ConsentAction | null;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    description: 'Name of the last Admin/SuperAdmin who performed an action on this consent',
+    example: 'Vijay Rajput',
+  })
+  last_actioned_admin_name?: string | null;
 }
 
 export class ConsentListResponseDto {

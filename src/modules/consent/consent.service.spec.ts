@@ -29,6 +29,10 @@ describe('ConsentService', () => {
       },
       admin: {
         findUnique: jest.fn(),
+        findMany: jest.fn().mockResolvedValue([]),
+      },
+      vendor: {
+        findMany: jest.fn().mockResolvedValue([]),
       },
       consent_request: {
         findUnique: jest.fn(),
@@ -395,41 +399,51 @@ describe('ConsentService', () => {
   });
 
   describe('Query methods: findById and getAuditLogs', () => {
-    it('findById should return consent record with action', async () => {
+    it('findById should return consent record with action and last_actioned_admin_name', async () => {
       const mockConsent = { id: 1, status: ConsentStatus.PendingApproval };
       prisma.consent_request.findUnique.mockResolvedValue(mockConsent);
+      prisma.consent_audit_log.findFirst.mockResolvedValue({ performed_by_id: 7 });
+      prisma.admin.findUnique.mockResolvedValue({ name: 'Vijay Rajput' });
 
       const result = await service.findById(1);
       expect(result).toEqual({
         ...mockConsent,
         action: ConsentAction.Approve,
+        last_actioned_admin_name: 'Vijay Rajput',
       });
       expect(prisma.consent_request.findUnique).toHaveBeenCalledWith({
         where: { id: 1 },
       });
     });
 
-    it('findById should return null action when PermissionGranted', async () => {
+    it('findById should return null action and null admin name when no admin acted', async () => {
       const mockConsent = { id: 2, status: ConsentStatus.PermissionGranted };
       prisma.consent_request.findUnique.mockResolvedValue(mockConsent);
+      prisma.consent_audit_log.findFirst.mockResolvedValue(null);
 
       const result = await service.findById(2);
       expect(result).toEqual({
         ...mockConsent,
         action: null,
+        last_actioned_admin_name: null,
       });
     });
 
-    it('getAuditLogs should return all chronological logs for consent', async () => {
+    it('getAuditLogs should return all chronological logs for consent with performed_by_name', async () => {
       prisma.consent_request.findUnique.mockResolvedValue({ id: 1 });
       const mockLogs = [
-        { id: 1, consent_request_id: 1, action: ConsentAction.Submit },
-        { id: 2, consent_request_id: 1, action: ConsentAction.Approve },
+        { id: 1, consent_request_id: 1, action: ConsentAction.Submit, performed_by_id: 5, performed_by_role: Role.Vendor },
+        { id: 2, consent_request_id: 1, action: ConsentAction.Approve, performed_by_id: 7, performed_by_role: Role.Admin },
       ];
       prisma.consent_audit_log.findMany.mockResolvedValue(mockLogs);
+      prisma.admin.findMany.mockResolvedValue([{ id: 7, name: 'Vijay Rajput' }]);
+      prisma.vendor.findMany.mockResolvedValue([{ id: 5, vendor_name: 'Bony Breakdown', organization_name: 'Bony' }]);
 
       const result = await service.getAuditLogs(1);
-      expect(result).toEqual(mockLogs);
+      expect(result).toEqual([
+        { ...mockLogs[0], performed_by_name: 'Bony Breakdown' },
+        { ...mockLogs[1], performed_by_name: 'Vijay Rajput' },
+      ]);
       expect(prisma.consent_audit_log.findMany).toHaveBeenCalledWith({
         where: { consent_request_id: 1 },
         orderBy: { created_at: 'asc' },
