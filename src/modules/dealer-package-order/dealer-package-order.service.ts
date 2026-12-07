@@ -425,7 +425,10 @@ export class DealerPackageOrderService {
     ]);
 
     return {
-      items,
+      items: items.map((item) => ({
+        ...item,
+        isPayoutAvailable: this.isPackagePayoutAvailable(item),
+      })),
       pagination: {
         page,
         limit,
@@ -521,7 +524,10 @@ export class DealerPackageOrderService {
     ]);
 
     return {
-      items,
+      items: items.map((item) => ({
+        ...item,
+        isPayoutAvailable: this.isPackagePayoutAvailable(item),
+      })),
       pagination: {
         page,
         limit,
