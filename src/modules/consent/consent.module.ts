@@ -8,6 +8,7 @@ import { OrderEditConsentHandler } from './handlers/order-edit-consent.handler';
 import { OrderClosureConsentHandler } from './handlers/order-closure-consent.handler';
 import { VehicleActivationConsentHandler } from './handlers/vehicle-activation-consent.handler';
 import { DriverActivationConsentHandler } from './handlers/driver-activation-consent.handler';
+import { PayoutRequestConsentHandler } from './handlers/payout-request-consent.handler';
 import { ConsentRoleGuard } from './guards/consent-role.guard';
 import { OrderActivityModule } from '../order/order-activity.module';
 
@@ -21,6 +22,7 @@ import { OrderActivityModule } from '../order/order-activity.module';
     OrderClosureConsentHandler,
     VehicleActivationConsentHandler,
     DriverActivationConsentHandler,
+    PayoutRequestConsentHandler,
     ConsentRoleGuard,
   ],
   exports: [ConsentService, ConsentActionDispatcherService],

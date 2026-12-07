@@ -13,6 +13,7 @@ import { OrderEditConsentHandler } from './order-edit-consent.handler';
 import { OrderClosureConsentHandler } from './order-closure-consent.handler';
 import { VehicleActivationConsentHandler } from './vehicle-activation-consent.handler';
 import { DriverActivationConsentHandler } from './driver-activation-consent.handler';
+import { PayoutRequestConsentHandler } from './payout-request-consent.handler';
 
 @Injectable()
 export class ConsentActionDispatcherService {
@@ -24,11 +25,13 @@ export class ConsentActionDispatcherService {
     private readonly orderClosureHandler: OrderClosureConsentHandler,
     private readonly vehicleActivationHandler: VehicleActivationConsentHandler,
     private readonly driverActivationHandler: DriverActivationConsentHandler,
+    private readonly payoutRequestHandler: PayoutRequestConsentHandler,
   ) {
     this.registerHandler(this.orderEditHandler);
     this.registerHandler(this.orderClosureHandler);
     this.registerHandler(this.vehicleActivationHandler);
     this.registerHandler(this.driverActivationHandler);
+    this.registerHandler(this.payoutRequestHandler);
   }
 
   private registerHandler(handler: IConsentActionHandler): void {

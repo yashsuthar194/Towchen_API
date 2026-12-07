@@ -11,6 +11,8 @@ import {
   ConsentStatus,
   ConsentStep,
   ConsentType,
+  DealerPayoutRequestStatus,
+  DealerPayoutStatus,
   Role,
 } from '@prisma/client';
 import { ConsentService } from './consent.service';
@@ -46,6 +48,16 @@ describe('ConsentService', () => {
         create: jest.fn(),
         findFirst: jest.fn(),
         findMany: jest.fn(),
+      },
+      dealer_payout_request: {
+        findUnique: jest.fn(),
+        update: jest.fn(),
+      },
+      dealer_package_order: {
+        updateMany: jest.fn(),
+      },
+      dealer: {
+        findMany: jest.fn().mockResolvedValue([]),
       },
       $transaction: jest.fn(async (cb) => cb(prisma)),
     };
@@ -526,6 +538,54 @@ describe('ConsentService', () => {
       expect(resultAll.entity_type).toBeNull();
       expect(resultAll.entity_id).toBeNull();
       expect(resultAll.total_consents).toBe(1);
+    });
+  });
+
+  describe('PayoutRequest Rejection Rollback', () => {
+    it('should mark dealer_payout_request Rejected and unlock package orders to Unpaid when terminated at Step 2', async () => {
+      prisma.consent_request.findUnique.mockResolvedValue({
+        id: 77,
+        entity_type: ConsentEntityType.DealerPayout,
+        entity_id: 12,
+        consent_type: ConsentType.PayoutRequest,
+        status: ConsentStatus.PendingApproval,
+        current_step: ConsentStep.Approval,
+      });
+      prisma.admin.findUnique.mockResolvedValue({
+        id: 2,
+        is_deleted: false,
+        consent_roles: [ConsentRole.Approver],
+      });
+      prisma.consent_request.update.mockResolvedValue({
+        id: 77,
+        status: ConsentStatus.Terminated,
+        current_step: ConsentStep.Approval,
+      });
+
+      const result = await service.reject(
+        77,
+        { reason: 'Incorrect payout calculation' },
+        { id: 2, email: 'approver@towchen.com', type: Role.Admin },
+      );
+
+      expect(result.status).toBe(ConsentStatus.Terminated);
+      expect(prisma.dealer_payout_request.update).toHaveBeenCalledWith({
+        where: { id: 12 },
+        data: {
+          status: DealerPayoutRequestStatus.Rejected,
+          rejected_at: expect.any(Date),
+        },
+      });
+      expect(prisma.dealer_package_order.updateMany).toHaveBeenCalledWith({
+        where: {
+          payout_request_id: 12,
+          payout_status: DealerPayoutStatus.PayoutPending,
+        },
+        data: {
+          payout_status: DealerPayoutStatus.Unpaid,
+          payout_request_id: null,
+        },
+      });
     });
   });
 });

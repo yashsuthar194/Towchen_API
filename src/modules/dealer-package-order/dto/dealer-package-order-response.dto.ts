@@ -2,6 +2,7 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   CarSegment,
   DealerPackageStatus,
+  DealerPayoutStatus,
   FuelType,
   PackagePaymentStatus,
   TransmissionType,
@@ -176,6 +177,12 @@ export class DealerPackageOrderResponseDto {
 
   @ApiProperty({ enum: PackagePaymentStatus, example: PackagePaymentStatus.PendingInternalSettlement })
   payment_status: PackagePaymentStatus;
+
+  @ApiProperty({ enum: DealerPayoutStatus, example: DealerPayoutStatus.Unpaid })
+  payout_status: DealerPayoutStatus;
+
+  @ApiPropertyOptional({ example: 1 })
+  payout_request_id?: number | null;
 
   @ApiPropertyOptional({ example: 'https://storage.example.com/certificate.pdf' })
   package_pdf_url?: string | null;

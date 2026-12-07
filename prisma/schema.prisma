@@ -322,6 +322,7 @@ model dealer {
   admin_package_orders  admin_package_order[]
   inspection_links      dealer_package_inspection_link[]
   vehicle_rc_requests   vehicle_rc_request[]
+  payout_requests       dealer_payout_request[]
 
   @@index([id, formated_id])
   @@index([email, is_deleted])
@@ -1362,6 +1363,18 @@ enum DealerPackageStatus {
   Cancelled
 }
 
+enum DealerPayoutStatus {
+  Unpaid
+  PayoutPending
+  Paid
+}
+
+enum DealerPayoutRequestStatus {
+  Pending
+  Paid
+  Rejected
+}
+
 model dealer_package_plan {
   id                  Int      @id @default(autoincrement())
   name                String   @db.VarChar(255)
@@ -1472,6 +1485,8 @@ model dealer_package_order {
   expiry_date     DateTime
   status          DealerPackageStatus  @default(Active)
   payment_status  PackagePaymentStatus @default(PendingInternalSettlement)
+  payout_status   DealerPayoutStatus   @default(Unpaid)
+  payout_request_id Int?
   package_pdf_url String?              @db.Text
 
   created_at DateTime @default(now())
@@ -1481,6 +1496,7 @@ model dealer_package_order {
   customer             dealer_customer           @relation(fields: [dealer_customer_id], references: [id])
   vehicle              dealer_customer_vehicle   @relation(fields: [vehicle_id], references: [id])
   package_plan         dealer_package_plan       @relation(fields: [package_plan_id], references: [id])
+  payout_request       dealer_payout_request?    @relation(fields: [payout_request_id], references: [id], onDelete: SetNull)
   admin_package_orders admin_package_order[]
   inspection_links     dealer_package_inspection_link[]
 
@@ -1489,6 +1505,29 @@ model dealer_package_order {
   @@index([vehicle_id])
   @@index([order_number])
   @@index([formated_id])
+  @@index([payout_status])
+  @@index([payout_request_id])
+}
+
+model dealer_payout_request {
+  id                 Int                       @id @default(autoincrement())
+  dealer_id          Int
+  total_amount       Float
+  package_count      Int
+  status             DealerPayoutRequestStatus @default(Pending)
+  consent_request_id Int?                      @unique
+  remarks            String?                   @db.Text
+  paid_at            DateTime?
+  rejected_at        DateTime?
+  created_at         DateTime                  @default(now())
+  updated_at         DateTime                  @updatedAt
+
+  dealer         dealer                 @relation(fields: [dealer_id], references: [id])
+  package_orders dealer_package_order[]
+
+  @@index([dealer_id])
+  @@index([status])
+  @@index([consent_request_id])
 }
 
 model admin_package_order {
@@ -1614,6 +1653,7 @@ enum ConsentEntityType {
   Subscription
   ManualPackage
   ServiceLocation
+  DealerPayout
 }
 
 enum ConsentType {
@@ -1631,6 +1671,7 @@ enum ConsentType {
   ManualPackagePlanReview
   ServiceLocation
   VendorWalletSettlement
+  PayoutRequest
 }
 
 model consent_request {

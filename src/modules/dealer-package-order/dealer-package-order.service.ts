@@ -4,6 +4,7 @@ import {
   NotFoundException,
   BadRequestException,
   ForbiddenException,
+  ConflictException,
   Logger,
 } from '@nestjs/common';
 import { PrismaService } from 'src/core/prisma/prisma.service';
@@ -12,7 +13,25 @@ import { PackagePdfService } from './services/package-pdf.service';
 import { CreateDealerPackageOrderDto, UploadInspectionDto } from './dto/create-dealer-package-order.dto';
 import { UpdatePackageUsageDto } from './dto/update-package-usage.dto';
 import { DealerPackageOrderQueryDto } from './dto/dealer-package-order-query.dto';
-import { CarSegment, DealerPackageStatus, Prisma } from '@prisma/client';
+import {
+  CreateDealerPayoutRequestDto,
+  DealerPayoutQueryDto,
+} from './dto/create-dealer-payout-request.dto';
+import {
+  CarSegment,
+  ConsentAction,
+  ConsentEntityType,
+  ConsentRole,
+  ConsentStatus,
+  ConsentStep,
+  ConsentType,
+  DealerPackageStatus,
+  DealerPayoutRequestStatus,
+  DealerPayoutStatus,
+  PackagePaymentStatus,
+  Prisma,
+  Role,
+} from '@prisma/client';
 import { resolveCarSegmentFromMake } from '../../shared/helper/vehicle-segment-helper';
 
 export interface InspectionFiles {
@@ -355,6 +374,7 @@ export class DealerPackageOrderService {
 
     if (query.status) where.status = query.status;
     if (query.payment_status) where.payment_status = query.payment_status;
+    if (query.payout_status) where.payout_status = query.payout_status;
 
     if (query.search?.trim()) {
       const term = query.search.trim();
@@ -436,6 +456,7 @@ export class DealerPackageOrderService {
 
     if (query.status) where.status = query.status;
     if (query.payment_status) where.payment_status = query.payment_status;
+    if (query.payout_status) where.payout_status = query.payout_status;
 
     if (query.search?.trim()) {
       const term = query.search.trim();
@@ -1400,5 +1421,299 @@ export class DealerPackageOrderService {
     }
 
     return result;
+  }
+
+  // =========================================================================
+  // DEALER PAYOUT REQUESTS (BATCHED CONSENT FLOW)
+  // =========================================================================
+
+  /**
+   * Creates a batched dealer_payout_request and a corresponding PayoutRequest consent_request.
+   * Atomically locks eligible package orders from Unpaid -> PayoutPending.
+   */
+  async requestPayoutAsync(dealerId: number, dto: CreateDealerPayoutRequestDto) {
+    const uniqueIds = Array.from(new Set(dto.package_order_ids.map(Number)));
+    if (uniqueIds.length === 0) {
+      throw new BadRequestException('At least one package order must be selected for payout.');
+    }
+
+    const dealer = await this.prisma.dealer.findFirst({
+      where: { id: dealerId, is_deleted: false },
+      select: { id: true, formated_id: true, name: true },
+    });
+
+    if (!dealer) {
+      throw new NotFoundException('Dealer account not found.');
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      const orders = await tx.dealer_package_order.findMany({
+        where: {
+          id: { in: uniqueIds },
+          dealer_id: dealerId,
+        },
+        select: {
+          id: true,
+          order_number: true,
+          plan_name: true,
+          amount: true,
+          payout_percentage: true,
+          payout_amount: true,
+          status: true,
+          payment_status: true,
+          payout_status: true,
+        },
+      });
+
+      if (orders.length !== uniqueIds.length) {
+        const foundIds = new Set(orders.map((o) => o.id));
+        const missingIds = uniqueIds.filter((id) => !foundIds.has(id));
+        throw new NotFoundException(
+          `Package order(s) not found or do not belong to your dealer account: [${missingIds.join(', ')}].`,
+        );
+      }
+
+      const invalidStatus = orders.filter((o) => o.status !== DealerPackageStatus.Active);
+      if (invalidStatus.length > 0) {
+        throw new BadRequestException(
+          `Only Active packages are eligible for payout. Ineligible packages: [${invalidStatus.map((o) => `${o.order_number} (${o.status})`).join(', ')}].`,
+        );
+      }
+
+      const unpaidPackages = orders.filter(
+        (o) => o.payment_status !== PackagePaymentStatus.Completed,
+      );
+      if (unpaidPackages.length > 0) {
+        throw new BadRequestException(
+          `Package payment must be Completed before requesting payout. Pending payment: [${unpaidPackages.map((o) => `${o.order_number} (${o.payment_status})`).join(', ')}].`,
+        );
+      }
+
+      const alreadyRequested = orders.filter(
+        (o) => o.payout_status !== DealerPayoutStatus.Unpaid,
+      );
+      if (alreadyRequested.length > 0) {
+        throw new ConflictException(
+          `One or more selected packages already have a pending or completed payout: [${alreadyRequested.map((o) => `${o.order_number} (${o.payout_status})`).join(', ')}].`,
+        );
+      }
+
+      const totalAmount = Number(
+        orders.reduce((sum, o) => sum + Number(o.payout_amount || 0), 0).toFixed(2),
+      );
+
+      if (totalAmount <= 0) {
+        throw new BadRequestException(
+          'Total payout amount for the selected packages must be greater than 0.',
+        );
+      }
+
+      const payoutRequest = await tx.dealer_payout_request.create({
+        data: {
+          dealer_id: dealerId,
+          total_amount: totalAmount,
+          package_count: orders.length,
+          status: DealerPayoutRequestStatus.Pending,
+          remarks: dto.remarks?.trim() || null,
+        },
+      });
+
+      const locked = await tx.dealer_package_order.updateMany({
+        where: {
+          id: { in: uniqueIds },
+          dealer_id: dealerId,
+          status: DealerPackageStatus.Active,
+          payment_status: PackagePaymentStatus.Completed,
+          payout_status: DealerPayoutStatus.Unpaid,
+        },
+        data: {
+          payout_status: DealerPayoutStatus.PayoutPending,
+          payout_request_id: payoutRequest.id,
+        },
+      });
+
+      if (locked.count !== uniqueIds.length) {
+        throw new ConflictException(
+          'One or more selected packages were already claimed by another payout request. Please refresh and try again.',
+        );
+      }
+
+      const proposedPayload = {
+        payout_request_id: payoutRequest.id,
+        dealer_id: dealer.id,
+        dealer_formated_id: dealer.formated_id,
+        dealer_name: dealer.name,
+        total_amount: totalAmount,
+        package_count: orders.length,
+        package_order_ids: uniqueIds,
+        packages: orders.map((o) => ({
+          id: o.id,
+          order_number: o.order_number,
+          plan_name: o.plan_name,
+          amount: o.amount,
+          payout_percentage: o.payout_percentage,
+          payout_amount: o.payout_amount,
+        })),
+      };
+
+      const consent = await tx.consent_request.create({
+        data: {
+          entity_type: ConsentEntityType.DealerPayout,
+          entity_id: payoutRequest.id,
+          consent_type: ConsentType.PayoutRequest,
+          title: `Dealer Payout Request - ${dealer.name} (${orders.length} package${orders.length > 1 ? 's' : ''})`,
+          description:
+            dto.remarks?.trim() ||
+            `Payout request of ₹${totalAmount} across ${orders.length} active package(s) for dealer ${dealer.name} (${dealer.formated_id}).`,
+          proposed_payload: proposedPayload as unknown as Prisma.InputJsonValue,
+          original_payload: {
+            payout_status: DealerPayoutStatus.Unpaid,
+            package_order_ids: uniqueIds,
+          } as unknown as Prisma.InputJsonValue,
+          status: ConsentStatus.PendingApproval,
+          current_step: ConsentStep.Approval,
+          created_by_id: dealerId,
+          created_by_role: Role.Dealer,
+        },
+      });
+
+      await tx.consent_audit_log.create({
+        data: {
+          consent_request_id: consent.id,
+          step: ConsentStep.Approval,
+          action: ConsentAction.Submit,
+          previous_status: ConsentStatus.PendingApproval,
+          new_status: ConsentStatus.PendingApproval,
+          performed_by_id: dealerId,
+          performed_by_role: Role.Dealer,
+          actor_consent_role: ConsentRole.Approver,
+          remarks: `Dealer payout request #${payoutRequest.id} submitted for ${orders.length} package(s) totaling ₹${totalAmount}.`,
+        },
+      });
+
+      const updatedPayoutRequest = await tx.dealer_payout_request.update({
+        where: { id: payoutRequest.id },
+        data: { consent_request_id: consent.id },
+        include: {
+          package_orders: {
+            select: {
+              id: true,
+              order_number: true,
+              plan_name: true,
+              amount: true,
+              payout_amount: true,
+              payout_status: true,
+            },
+          },
+        },
+      });
+
+      return {
+        payout_request: updatedPayoutRequest,
+        consent_request: consent,
+      };
+    });
+  }
+
+  /**
+   * Lists paginated payout requests for a specific dealer.
+   */
+  async findDealerPayoutsAsync(dealerId: number, query: DealerPayoutQueryDto) {
+    const page = Math.max(1, Number(query.page) || 1);
+    const limit = Math.min(100, Math.max(1, Number(query.limit) || 10));
+    const skip = (page - 1) * limit;
+
+    const where: Prisma.dealer_payout_requestWhereInput = {
+      dealer_id: dealerId,
+    };
+    if (query.status) {
+      where.status = query.status;
+    }
+
+    const [total, items] = await Promise.all([
+      this.prisma.dealer_payout_request.count({ where }),
+      this.prisma.dealer_payout_request.findMany({
+        where,
+        skip,
+        take: limit,
+        orderBy: { created_at: 'desc' },
+        include: {
+          package_orders: {
+            select: {
+              id: true,
+              order_number: true,
+              plan_name: true,
+              amount: true,
+              payout_amount: true,
+              payout_status: true,
+            },
+          },
+        },
+      }),
+    ]);
+
+    return {
+      items,
+      pagination: {
+        page,
+        limit,
+        total,
+        total_pages: Math.ceil(total / limit) || 1,
+      },
+    };
+  }
+
+  /**
+   * Lists paginated payout requests across all dealers (Admin view).
+   */
+  async findAllPayoutsAdminAsync(query: DealerPayoutQueryDto) {
+    const page = Math.max(1, Number(query.page) || 1);
+    const limit = Math.min(100, Math.max(1, Number(query.limit) || 10));
+    const skip = (page - 1) * limit;
+
+    const where: Prisma.dealer_payout_requestWhereInput = {};
+    if (query.status) {
+      where.status = query.status;
+    }
+
+    const [total, items] = await Promise.all([
+      this.prisma.dealer_payout_request.count({ where }),
+      this.prisma.dealer_payout_request.findMany({
+        where,
+        skip,
+        take: limit,
+        orderBy: { created_at: 'desc' },
+        include: {
+          dealer: {
+            select: {
+              id: true,
+              formated_id: true,
+              name: true,
+              number: true,
+            },
+          },
+          package_orders: {
+            select: {
+              id: true,
+              order_number: true,
+              plan_name: true,
+              amount: true,
+              payout_amount: true,
+              payout_status: true,
+            },
+          },
+        },
+      }),
+    ]);
+
+    return {
+      items,
+      pagination: {
+        page,
+        limit,
+        total,
+        total_pages: Math.ceil(total / limit) || 1,
+      },
+    };
   }
 }

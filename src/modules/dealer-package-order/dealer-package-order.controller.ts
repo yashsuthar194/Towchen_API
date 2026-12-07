@@ -26,6 +26,10 @@ import { CreateDealerPackageOrderDto, UploadInspectionDto } from './dto/create-d
 import { UpdatePackageUsageDto } from './dto/update-package-usage.dto';
 import { DealerPackageOrderQueryDto } from './dto/dealer-package-order-query.dto';
 import {
+  CreateDealerPayoutRequestDto,
+  DealerPayoutQueryDto,
+} from './dto/create-dealer-payout-request.dto';
+import {
   DealerPackageOrderResponseDto,
   DealerPackageOrderListResponseDto,
 } from './dto/dealer-package-order-response.dto';
@@ -248,6 +252,34 @@ export class DealerPackageOrderController {
     );
   }
 
+  @Post('payout')
+  @ApiBearerAuth('JWT-auth')
+  @UseGuards(JwtAuthGuard, DealerGuard)
+  @ApiOperation({
+    summary: 'Submit a payout request for selected eligible packages (creates PayoutRequest consent)',
+  })
+  async requestPayout(@Body() dto: CreateDealerPayoutRequestDto) {
+    const dealerId = this.callerService.getUserId();
+    const result = await this.orderService.requestPayoutAsync(dealerId, dto);
+    return ResponseDto.created(
+      'Dealer payout request submitted and queued for consent approval',
+      result as any,
+    );
+  }
+
+  @Get('payouts')
+  @ApiBearerAuth('JWT-auth')
+  @UseGuards(JwtAuthGuard, DealerGuard)
+  @ApiOperation({ summary: 'Get paginated payout requests for the logged-in dealer' })
+  async findDealerPayouts(@Query() query: DealerPayoutQueryDto) {
+    const dealerId = this.callerService.getUserId();
+    const result = await this.orderService.findDealerPayoutsAsync(dealerId, query);
+    return ResponseDto.retrieved(
+      'Dealer payout requests retrieved successfully',
+      result as any,
+    );
+  }
+
   @Get(':id')
   @ApiBearerAuth('JWT-auth')
   @UseGuards(JwtAuthGuard, DealerGuard)
@@ -425,6 +457,18 @@ export class DealerPackageOrderController {
     const result = await this.orderService.findAllAdminAsync(query);
     return ResponseDto.retrieved(
       'All dealer package orders retrieved successfully',
+      result as any,
+    );
+  }
+
+  @Get('admin/payouts')
+  @ApiBearerAuth('JWT-auth')
+  @UseGuards(JwtAuthGuard, AdminGuard)
+  @ApiOperation({ summary: 'Get all dealer payout requests across all dealers (Admin only)' })
+  async findAllPayoutsAdmin(@Query() query: DealerPayoutQueryDto) {
+    const result = await this.orderService.findAllPayoutsAdminAsync(query);
+    return ResponseDto.retrieved(
+      'All dealer payout requests retrieved successfully',
       result as any,
     );
   }

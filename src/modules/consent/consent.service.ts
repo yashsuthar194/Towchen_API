@@ -19,6 +19,8 @@ import {
   VehicleStatus,
   DriverStatus,
   AvailabilityStatus,
+  DealerPayoutRequestStatus,
+  DealerPayoutStatus,
 } from '@prisma/client';
 import { PrismaService } from 'src/core/prisma/prisma.service';
 import { JwtPayload } from 'src/services/jwt/interfaces/jwt-payload.interface';
@@ -63,6 +65,9 @@ export const ENTITY_CONSENT_TYPE_MAP: Record<
   ],
   [ConsentEntityType.ServiceLocation]: [
     { type: ConsentType.ServiceLocation, label: 'New Service Location Request' },
+  ],
+  [ConsentEntityType.DealerPayout]: [
+    { type: ConsentType.PayoutRequest, label: 'Dealer Payout Request' },
   ],
 };
 
@@ -185,6 +190,7 @@ export class ConsentService {
       ConsentType.VendorWalletSettlement,
       ConsentType.VehicleActivation,
       ConsentType.DriverActivation,
+      ConsentType.PayoutRequest,
     ]);
 
     if (typesRequiringEntityId.has(dto.consent_type) && !dto.entity_id) {
@@ -420,6 +426,29 @@ export class ConsentService {
           address: loc.address,
           latitude: loc.latitude,
           longitude: loc.longitude,
+        };
+      } else if (dto.entity_type === ConsentEntityType.DealerPayout) {
+        const payoutReq = await this.prisma.dealer_payout_request.findUnique({
+          where: { id: dto.entity_id },
+        });
+
+        if (!payoutReq) {
+          throw new NotFoundException(
+            `Dealer payout request with ID ${dto.entity_id} was not found.`,
+          );
+        }
+
+        if (payoutReq.status !== DealerPayoutRequestStatus.Pending) {
+          throw new BadRequestException(
+            `Dealer payout request #${dto.entity_id} is in '${payoutReq.status}' status and cannot have a new consent request created.`,
+          );
+        }
+
+        originalPayload = {
+          dealer_id: payoutReq.dealer_id,
+          total_amount: payoutReq.total_amount,
+          package_count: payoutReq.package_count,
+          status: payoutReq.status,
         };
       }
     }
@@ -858,6 +887,31 @@ export class ConsentService {
         },
       });
 
+      if (
+        consent.consent_type === ConsentType.PayoutRequest &&
+        newStatus === ConsentStatus.Terminated &&
+        consent.entity_id
+      ) {
+        await tx.dealer_payout_request.update({
+          where: { id: consent.entity_id },
+          data: {
+            status: DealerPayoutRequestStatus.Rejected,
+            rejected_at: new Date(),
+          },
+        });
+
+        await tx.dealer_package_order.updateMany({
+          where: {
+            payout_request_id: consent.entity_id,
+            payout_status: DealerPayoutStatus.PayoutPending,
+          },
+          data: {
+            payout_status: DealerPayoutStatus.Unpaid,
+            payout_request_id: null,
+          },
+        });
+      }
+
       if (consent.entity_type === ConsentEntityType.Order && consent.entity_id) {
         await this.orderActivityService?.logActivitySafe(
           {
@@ -1036,10 +1090,18 @@ export class ConsentService {
           .map((l) => l.performed_by_id),
       ),
     );
+    const dealerIds = Array.from(
+      new Set(
+        logs
+          .filter((l) => l.performed_by_role === Role.Dealer)
+          .map((l) => l.performed_by_id),
+      ),
+    );
 
-    const [adminNameMap, vendorNameMap] = await Promise.all([
+    const [adminNameMap, vendorNameMap, dealerNameMap] = await Promise.all([
       this.getAdminNameMap(adminIds),
       this.getVendorNameMap(vendorIds),
+      this.getDealerNameMap(dealerIds),
     ]);
 
     return logs.map((log) => {
@@ -1051,6 +1113,8 @@ export class ConsentService {
         performedByName = adminNameMap.get(log.performed_by_id) ?? null;
       } else if (log.performed_by_role === Role.Vendor) {
         performedByName = vendorNameMap.get(log.performed_by_id) ?? null;
+      } else if (log.performed_by_role === Role.Dealer) {
+        performedByName = dealerNameMap.get(log.performed_by_id) ?? null;
       }
       return {
         ...log,
@@ -1085,6 +1149,21 @@ export class ConsentService {
 
     for (const vendor of vendors) {
       map.set(vendor.id, vendor.vendor_name || vendor.organization_name);
+    }
+    return map;
+  }
+
+  private async getDealerNameMap(ids: number[]): Promise<Map<number, string>> {
+    const map = new Map<number, string>();
+    if (ids.length === 0) return map;
+
+    const dealers = await this.prisma.dealer.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, name: true },
+    });
+
+    for (const dealer of dealers) {
+      map.set(dealer.id, dealer.name);
     }
     return map;
   }

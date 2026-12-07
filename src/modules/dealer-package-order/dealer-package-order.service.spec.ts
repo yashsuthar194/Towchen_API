@@ -1,4 +1,16 @@
+import { BadRequestException, ConflictException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
+import {
+  ConsentEntityType,
+  ConsentStatus,
+  ConsentStep,
+  ConsentType,
+  DealerPackageStatus,
+  DealerPayoutRequestStatus,
+  DealerPayoutStatus,
+  PackagePaymentStatus,
+  Role,
+} from '@prisma/client';
 import { DealerPackageOrderService } from './dealer-package-order.service';
 import { PrismaService } from 'src/core/prisma/prisma.service';
 import { PackagePdfService } from './services/package-pdf.service';
@@ -7,11 +19,26 @@ import { StorageService } from 'src/services/storage/storage.service';
 describe('DealerPackageOrderService - Contracts & Prefill Tests', () => {
   let service: DealerPackageOrderService;
 
-  const mockPrisma = {
+  const mockPrisma: any = {
+    dealer: {
+      findFirst: jest.fn(),
+    },
     dealer_package_order: {
       findMany: jest.fn(),
       findUnique: jest.fn(),
+      updateMany: jest.fn(),
     },
+    dealer_payout_request: {
+      create: jest.fn(),
+      update: jest.fn(),
+    },
+    consent_request: {
+      create: jest.fn(),
+    },
+    consent_audit_log: {
+      create: jest.fn(),
+    },
+    $transaction: jest.fn(async (cb) => cb(mockPrisma)),
   };
 
   const mockPdf = { generateCertificatePdfAsync: jest.fn() };
@@ -184,6 +211,138 @@ describe('DealerPackageOrderService - Contracts & Prefill Tests', () => {
       expect(details.package.can_create_order).toBe(false);
       expect(details.package.cannot_create_reason).toContain('All 5 package service incidents have already been used');
       expect(details.package.available_service_incidents).toBe(0);
+    });
+  });
+
+  describe('requestPayoutAsync', () => {
+    it('should reject non-Active packages', async () => {
+      mockPrisma.dealer.findFirst.mockResolvedValue({ id: 1, formated_id: 'DLR001', name: 'Test Dealer' });
+      mockPrisma.dealer_package_order.findMany.mockResolvedValue([
+        {
+          id: 11,
+          order_number: 'ORD-11',
+          status: DealerPackageStatus.PendingInspection,
+          payment_status: PackagePaymentStatus.Completed,
+          payout_status: DealerPayoutStatus.Unpaid,
+          payout_amount: 500,
+        },
+      ]);
+
+      await expect(
+        service.requestPayoutAsync(1, { package_order_ids: [11] }),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('should reject packages whose payment_status is not Completed', async () => {
+      mockPrisma.dealer.findFirst.mockResolvedValue({ id: 1, formated_id: 'DLR001', name: 'Test Dealer' });
+      mockPrisma.dealer_package_order.findMany.mockResolvedValue([
+        {
+          id: 11,
+          order_number: 'ORD-11',
+          status: DealerPackageStatus.Active,
+          payment_status: PackagePaymentStatus.PendingInternalSettlement,
+          payout_status: DealerPayoutStatus.Unpaid,
+          payout_amount: 500,
+        },
+      ]);
+
+      await expect(
+        service.requestPayoutAsync(1, { package_order_ids: [11] }),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('should throw ConflictException if any package already has PayoutPending or Paid', async () => {
+      mockPrisma.dealer.findFirst.mockResolvedValue({ id: 1, formated_id: 'DLR001', name: 'Test Dealer' });
+      mockPrisma.dealer_package_order.findMany.mockResolvedValue([
+        {
+          id: 11,
+          order_number: 'ORD-11',
+          status: DealerPackageStatus.Active,
+          payment_status: PackagePaymentStatus.Completed,
+          payout_status: DealerPayoutStatus.PayoutPending,
+          payout_amount: 500,
+        },
+      ]);
+
+      await expect(
+        service.requestPayoutAsync(1, { package_order_ids: [11] }),
+      ).rejects.toThrow(ConflictException);
+    });
+
+    it('should lock eligible packages, sum payout_amount, and create PayoutRequest consent', async () => {
+      mockPrisma.dealer.findFirst.mockResolvedValue({ id: 1, formated_id: 'DLR001', name: 'Test Dealer' });
+      mockPrisma.dealer_package_order.findMany.mockResolvedValue([
+        {
+          id: 11,
+          order_number: 'ORD-11',
+          plan_name: 'Gold',
+          amount: 2000,
+          payout_percentage: 15,
+          payout_amount: 300,
+          status: DealerPackageStatus.Active,
+          payment_status: PackagePaymentStatus.Completed,
+          payout_status: DealerPayoutStatus.Unpaid,
+        },
+        {
+          id: 12,
+          order_number: 'ORD-12',
+          plan_name: 'Silver',
+          amount: 1000,
+          payout_percentage: 15,
+          payout_amount: 150,
+          status: DealerPackageStatus.Active,
+          payment_status: PackagePaymentStatus.Completed,
+          payout_status: DealerPayoutStatus.Unpaid,
+        },
+      ]);
+      mockPrisma.dealer_payout_request.create.mockResolvedValue({ id: 50, total_amount: 450, package_count: 2 });
+      mockPrisma.dealer_package_order.updateMany.mockResolvedValue({ count: 2 });
+      mockPrisma.consent_request.create.mockResolvedValue({
+        id: 90,
+        entity_type: ConsentEntityType.DealerPayout,
+        entity_id: 50,
+        consent_type: ConsentType.PayoutRequest,
+        status: ConsentStatus.PendingApproval,
+        current_step: ConsentStep.Approval,
+        created_by_role: Role.Dealer,
+      });
+      mockPrisma.dealer_payout_request.update.mockResolvedValue({
+        id: 50,
+        total_amount: 450,
+        package_count: 2,
+        status: DealerPayoutRequestStatus.Pending,
+        consent_request_id: 90,
+      });
+
+      const res = await service.requestPayoutAsync(1, {
+        package_order_ids: [11, 12],
+        remarks: 'Batch payout',
+      });
+
+      expect(mockPrisma.dealer_payout_request.create).toHaveBeenCalledWith({
+        data: {
+          dealer_id: 1,
+          total_amount: 450,
+          package_count: 2,
+          status: DealerPayoutRequestStatus.Pending,
+          remarks: 'Batch payout',
+        },
+      });
+      expect(mockPrisma.dealer_package_order.updateMany).toHaveBeenCalledWith({
+        where: {
+          id: { in: [11, 12] },
+          dealer_id: 1,
+          status: DealerPackageStatus.Active,
+          payment_status: PackagePaymentStatus.Completed,
+          payout_status: DealerPayoutStatus.Unpaid,
+        },
+        data: {
+          payout_status: DealerPayoutStatus.PayoutPending,
+          payout_request_id: 50,
+        },
+      });
+      expect(res.consent_request.consent_type).toBe(ConsentType.PayoutRequest);
+      expect(res.payout_request.consent_request_id).toBe(90);
     });
   });
 });
