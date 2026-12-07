@@ -184,6 +184,13 @@ export class DealerPackageOrderResponseDto {
   @ApiPropertyOptional({ example: 1 })
   payout_request_id?: number | null;
 
+  @ApiProperty({
+    example: true,
+    description:
+      'True if package is Active, payment_status is Completed, payout_status is Unpaid, and payout_amount > 0',
+  })
+  isPayoutAvailable: boolean;
+
   @ApiPropertyOptional({ example: 'https://storage.example.com/certificate.pdf' })
   package_pdf_url?: string | null;
 

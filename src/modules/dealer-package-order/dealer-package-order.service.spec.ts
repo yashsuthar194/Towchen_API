@@ -26,6 +26,7 @@ describe('DealerPackageOrderService - Contracts & Prefill Tests', () => {
     dealer_package_order: {
       findMany: jest.fn(),
       findUnique: jest.fn(),
+      count: jest.fn(),
       updateMany: jest.fn(),
     },
     dealer_payout_request: {
@@ -343,6 +344,41 @@ describe('DealerPackageOrderService - Contracts & Prefill Tests', () => {
       });
       expect(res.consent_request.consent_type).toBe(ConsentType.PayoutRequest);
       expect(res.payout_request.consent_request_id).toBe(90);
+    });
+  });
+
+  describe('findAllByDealerAsync - isPayoutAvailable flag', () => {
+    it('should map isPayoutAvailable accurately based on status, payment_status, payout_status, and payout_amount', async () => {
+      mockPrisma.dealer_package_order.count.mockResolvedValue(3);
+      mockPrisma.dealer_package_order.findMany.mockResolvedValue([
+        {
+          id: 1,
+          status: DealerPackageStatus.Active,
+          payment_status: PackagePaymentStatus.Completed,
+          payout_status: DealerPayoutStatus.Unpaid,
+          payout_amount: 300,
+        },
+        {
+          id: 2,
+          status: DealerPackageStatus.Active,
+          payment_status: PackagePaymentStatus.Completed,
+          payout_status: DealerPayoutStatus.PayoutPending,
+          payout_amount: 300,
+        },
+        {
+          id: 3,
+          status: DealerPackageStatus.PendingInspection,
+          payment_status: PackagePaymentStatus.Completed,
+          payout_status: DealerPayoutStatus.Unpaid,
+          payout_amount: 300,
+        },
+      ]);
+
+      const result = await service.findAllByDealerAsync(1, {});
+
+      expect(result.items[0].isPayoutAvailable).toBe(true);
+      expect(result.items[1].isPayoutAvailable).toBe(false);
+      expect(result.items[2].isPayoutAvailable).toBe(false);
     });
   });
 });

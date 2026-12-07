@@ -368,6 +368,23 @@ export class DealerPackageOrderService {
   }
 
   /**
+   * Computes whether a package order is eligible for dealer payout.
+   */
+  private isPackagePayoutAvailable(order: {
+    status: DealerPackageStatus;
+    payment_status: PackagePaymentStatus;
+    payout_status: DealerPayoutStatus;
+    payout_amount: number;
+  }): boolean {
+    return (
+      order.status === DealerPackageStatus.Active &&
+      order.payment_status === PackagePaymentStatus.Completed &&
+      order.payout_status === DealerPayoutStatus.Unpaid &&
+      Number(order.payout_amount) > 0
+    );
+  }
+
+  /**
    * Retrieves paginated packages for the logged-in dealer
    */
   async findAllByDealerAsync(dealerId: number, query: DealerPackageOrderQueryDto) {
@@ -448,7 +465,10 @@ export class DealerPackageOrderService {
       throw new ForbiddenException('Access denied to this package order.');
     }
 
-    return order;
+    return {
+      ...order,
+      isPayoutAvailable: this.isPackagePayoutAvailable(order),
+    };
   }
 
   /**
