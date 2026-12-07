@@ -331,6 +331,13 @@ export class DealerPackageOrderService {
           chassisNumber: result.vehicle.chassis_number,
           odometerReading: result.vehicle.current_odometer_reading,
           carSegment: result.vehicle.car_segment,
+          images: {
+            front: result.vehicle.image_front,
+            rear: result.vehicle.image_rear,
+            left: result.vehicle.image_left,
+            right: result.vehicle.image_right,
+            odometer: result.vehicle.odometer_image,
+          },
         },
       });
 
@@ -977,6 +984,13 @@ export class DealerPackageOrderService {
           chassisNumber: updatedOrder.vehicle.chassis_number,
           odometerReading: updatedOrder.vehicle.current_odometer_reading,
           carSegment: updatedOrder.vehicle.car_segment,
+          images: {
+            front: updatedOrder.vehicle.image_front,
+            rear: updatedOrder.vehicle.image_rear,
+            left: updatedOrder.vehicle.image_left,
+            right: updatedOrder.vehicle.image_right,
+            odometer: updatedOrder.vehicle.odometer_image,
+          },
         },
       });
 

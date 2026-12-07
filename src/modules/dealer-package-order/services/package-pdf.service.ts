@@ -48,17 +48,107 @@ export interface PackagePdfData {
     chassisNumber: string;
     odometerReading: number;
     carSegment: string;
+    images?: {
+      front?: string | null;
+      rear?: string | null;
+      left?: string | null;
+      right?: string | null;
+      odometer?: string | null;
+    };
   };
+}
+
+interface FetchedVehicleImage {
+  label: string;
+  buffer: Buffer;
 }
 
 @Injectable()
 export class PackagePdfService {
   private readonly logger = new Logger(PackagePdfService.name);
 
+  private async fetchImageBuffer(url: string): Promise<Buffer | null> {
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 5000);
+      const res = await fetch(url, { signal: controller.signal });
+      clearTimeout(timeout);
+      if (!res.ok) return null;
+      const arrayBuf = await res.arrayBuffer();
+      return Buffer.from(arrayBuf);
+    } catch (err) {
+      this.logger.warn(`Could not fetch vehicle image for PDF: ${url}`);
+      return null;
+    }
+  }
+
+  private async fetchVehicleImages(
+    images?: PackagePdfData['vehicle']['images'],
+  ): Promise<FetchedVehicleImage[]> {
+    if (!images) return [];
+    const entries: Array<{ label: string; url?: string | null }> = [
+      { label: 'Front View', url: images.front },
+      { label: 'Rear View', url: images.rear },
+      { label: 'Left Side', url: images.left },
+      { label: 'Right Side', url: images.right },
+      { label: 'Odometer', url: images.odometer },
+    ];
+
+    const validEntries = entries.filter((e): e is { label: string; url: string } =>
+      Boolean(e.url && /^https?:\/\//i.test(e.url)),
+    );
+
+    const results = await Promise.all(
+      validEntries.map(async (entry) => {
+        const buffer = await this.fetchImageBuffer(entry.url);
+        return buffer ? { label: entry.label, buffer } : null;
+      }),
+    );
+
+    return results.filter((r): r is FetchedVehicleImage => r !== null);
+  }
+
+  /**
+   * Draws a tiled grid of low-opacity diagonal watermarks overlapping page content
+   * to deter PDF tampering while keeping text readable.
+   */
+  private drawAntiTamperWatermarks(
+    doc: PDFKit.PDFDocument,
+    orderNumber: string,
+    regNumber: string,
+  ): void {
+    const pageWidth = 595.28;
+    const pageHeight = 841.89;
+    const watermarkText = `TOWCHEN • ${orderNumber} • ${regNumber}`;
+
+    const cols = [90, 295, 500];
+    const rows = [110, 260, 410, 560, 710];
+
+    for (const cy of rows) {
+      for (const cx of cols) {
+        doc.save();
+        doc.rotate(-30, { origin: [cx, cy] });
+        doc
+          .font('Helvetica-Bold')
+          .fontSize(11)
+          .fillColor('#0F172A')
+          .fillOpacity(0.065)
+          .text(watermarkText, cx - 110, cy - 8, {
+            width: 220,
+            align: 'center',
+            lineBreak: false,
+          });
+        doc.restore();
+      }
+    }
+  }
+
   /**
    * Generates a PDF certificate buffer for a dealer package order
    */
   async generateCertificatePdfAsync(data: PackagePdfData): Promise<Buffer> {
+    const fetchedImages = await this.fetchVehicleImages(data.vehicle.images);
+
     return new Promise((resolve, reject) => {
       try {
         const doc = new PDFDocument({
@@ -236,13 +326,70 @@ export class PackagePdfService {
 
         y += 64;
 
+        // 4. VERIFIED VEHICLE INSPECTION IMAGES (if uploaded)
+        if (fetchedImages.length > 0) {
+          const imgSectionHeight = 116;
+          if (y + imgSectionHeight > 790) {
+            this.drawAntiTamperWatermarks(doc, data.orderNumber, data.vehicle.regNumber);
+            doc.addPage();
+            y = margin;
+          }
+
+          y = drawSectionHeader('4. VERIFIED VEHICLE INSPECTION IMAGES', y);
+
+          const gap = 8;
+          const cardWidth = (contentWidth - gap * 4) / 5;
+          const imgHeight = 64;
+
+          fetchedImages.slice(0, 5).forEach((img, idx) => {
+            const x = margin + idx * (cardWidth + gap);
+            doc
+              .rect(x, y, cardWidth, imgHeight + 20)
+              .strokeColor('#E2E8F0')
+              .lineWidth(0.75)
+              .stroke();
+
+            try {
+              doc.image(img.buffer, x + 3, y + 3, {
+                fit: [cardWidth - 6, imgHeight - 4],
+                align: 'center',
+                valign: 'center',
+              });
+            } catch {
+              doc
+                .fontSize(6.5)
+                .font('Helvetica')
+                .fillColor('#94A3B8')
+                .text('Image unavailable', x + 4, y + imgHeight / 2 - 4, {
+                  width: cardWidth - 8,
+                  align: 'center',
+                });
+            }
+
+            doc
+              .fontSize(6.5)
+              .font('Helvetica-Bold')
+              .fillColor('#334155')
+              .text(img.label.toUpperCase(), x + 2, y + imgHeight + 4, {
+                width: cardWidth - 4,
+                align: 'center',
+                ellipsis: true,
+              });
+          });
+
+          y += imgHeight + 28;
+        }
+
         // Footer
         doc.fontSize(7).font('Helvetica').fillColor('#94A3B8').text(
           `Generated on ${new Date().toLocaleString('en-IN')} | Certificate ID: ${data.orderNumber} | Towchen Mobility Services India Pvt Ltd`,
           margin,
-          pageWidth > y ? y : 800,
+          y < 800 ? y : 800,
           { align: 'center', width: contentWidth },
         );
+
+        // Draw overlapping anti-tamper watermarks on final page
+        this.drawAntiTamperWatermarks(doc, data.orderNumber, data.vehicle.regNumber);
 
         doc.end();
       } catch (error) {
