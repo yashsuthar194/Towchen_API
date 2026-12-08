@@ -385,6 +385,104 @@ export class DealerPackageOrderService {
   }
 
   /**
+   * Aggregated wallet & dashboard KPI summary for the logged-in dealer
+   */
+  async getDealerSummaryAsync(dealerId: number) {
+    const startOfMonth = new Date();
+    startOfMonth.setDate(1);
+    startOfMonth.setHours(0, 0, 0, 0);
+
+    const [
+      totalPackages,
+      activePackages,
+      pendingInspectionCount,
+      availableAgg,
+      pendingAgg,
+      paidAgg,
+      monthAgg,
+    ] = await Promise.all([
+      this.prisma.dealer_package_order.count({
+        where: { dealer_id: dealerId },
+      }),
+      this.prisma.dealer_package_order.count({
+        where: { dealer_id: dealerId, status: DealerPackageStatus.Active },
+      }),
+      this.prisma.dealer_package_order.count({
+        where: {
+          dealer_id: dealerId,
+          status: DealerPackageStatus.PendingInspection,
+        },
+      }),
+      this.prisma.dealer_package_order.aggregate({
+        where: {
+          dealer_id: dealerId,
+          status: DealerPackageStatus.Active,
+          payment_status: PackagePaymentStatus.Completed,
+          payout_status: DealerPayoutStatus.Unpaid,
+          payout_amount: { gt: 0 },
+        },
+        _sum: { payout_amount: true },
+        _count: { id: true },
+      }),
+      this.prisma.dealer_package_order.aggregate({
+        where: {
+          dealer_id: dealerId,
+          payout_status: DealerPayoutStatus.PayoutPending,
+        },
+        _sum: { payout_amount: true },
+        _count: { id: true },
+      }),
+      this.prisma.dealer_package_order.aggregate({
+        where: {
+          dealer_id: dealerId,
+          payout_status: DealerPayoutStatus.Paid,
+        },
+        _sum: { payout_amount: true },
+        _count: { id: true },
+      }),
+      this.prisma.dealer_package_order.aggregate({
+        where: {
+          dealer_id: dealerId,
+          status: DealerPackageStatus.Active,
+          payment_status: PackagePaymentStatus.Completed,
+          created_at: { gte: startOfMonth },
+        },
+        _sum: { payout_amount: true },
+      }),
+    ]);
+
+    const availableBalance = Number(
+      (Number(availableAgg._sum.payout_amount) || 0).toFixed(2),
+    );
+    const pendingPayouts = Number(
+      (Number(pendingAgg._sum.payout_amount) || 0).toFixed(2),
+    );
+    const totalWithdrawn = Number(
+      (Number(paidAgg._sum.payout_amount) || 0).toFixed(2),
+    );
+    const lifetimeEarned = Number(
+      (availableBalance + pendingPayouts + totalWithdrawn).toFixed(2),
+    );
+    const thisMonthCommissions = Number(
+      (Number(monthAgg._sum.payout_amount) || 0).toFixed(2),
+    );
+
+    return {
+      totalPackages,
+      activePackages,
+      pendingInspectionCount,
+      availableBalance,
+      availableCount: availableAgg._count.id,
+      pendingPayouts,
+      pendingCount: pendingAgg._count.id,
+      totalWithdrawn,
+      paidCount: paidAgg._count.id,
+      lifetimeEarned,
+      thisMonthCommissions,
+    };
+  }
+
+  /**
    * Retrieves paginated packages for the logged-in dealer
    */
   async findAllByDealerAsync(dealerId: number, query: DealerPackageOrderQueryDto) {

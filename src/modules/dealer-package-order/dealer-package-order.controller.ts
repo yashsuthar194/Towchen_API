@@ -280,6 +280,21 @@ export class DealerPackageOrderController {
     );
   }
 
+  @Get('summary')
+  @ApiBearerAuth('JWT-auth')
+  @UseGuards(JwtAuthGuard, DealerGuard)
+  @ApiOperation({
+    summary: 'Get aggregated wallet & dashboard KPI summary for the logged-in dealer',
+  })
+  async getDealerSummary() {
+    const dealerId = this.callerService.getUserId();
+    const summary = await this.orderService.getDealerSummaryAsync(dealerId);
+    return ResponseDto.retrieved(
+      'Dealer package summary retrieved successfully',
+      summary as any,
+    );
+  }
+
   @Get(':id')
   @ApiBearerAuth('JWT-auth')
   @UseGuards(JwtAuthGuard, DealerGuard)
