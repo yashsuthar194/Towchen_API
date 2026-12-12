@@ -40,6 +40,9 @@ export interface InspectionFiles {
   image_left?: Express.Multer.File;
   image_right?: Express.Multer.File;
   odometer_image?: Express.Multer.File;
+  chassis_image?: Express.Multer.File;
+  rc_front_image?: Express.Multer.File;
+  rc_back_image?: Express.Multer.File;
 }
 
 @Injectable()
@@ -66,7 +69,10 @@ export class DealerPackageOrderService {
       files?.image_rear ||
       files?.image_left ||
       files?.image_right ||
-      files?.odometer_image
+      files?.odometer_image ||
+      files?.chassis_image ||
+      files?.rc_front_image ||
+      files?.rc_back_image
     );
 
     const hasAllImages = Boolean(
@@ -74,13 +80,14 @@ export class DealerPackageOrderService {
       files?.image_rear &&
       files?.image_left &&
       files?.image_right &&
-      files?.odometer_image
+      files?.odometer_image &&
+      files?.chassis_image
     );
 
-    // If dealer started uploading photos, all 5 must be provided
+    // If dealer started uploading photos, all 6 mandatory photos must be provided
     if (hasAnyImage && !hasAllImages) {
       throw new BadRequestException(
-        'If uploading inspection photos now, please provide all 5 inspection photos (front, rear, left, right, odometer), or leave all empty to allow customer upload.',
+        'If uploading inspection photos now, please provide all 6 mandatory inspection photos (front, rear, left, right, odometer, chassis), or leave all empty to allow customer upload.',
       );
     }
 
@@ -141,19 +148,32 @@ export class DealerPackageOrderService {
       files?.image_rear ||
       files?.image_left ||
       files?.image_right ||
-      files?.odometer_image
+      files?.odometer_image ||
+      files?.chassis_image
     );
 
     const uploadedByDealer = dto.uploaded_by_dealer !== undefined
       ? Boolean(dto.uploaded_by_dealer)
       : hasImages;
 
-    const [frontUrl, rearUrl, leftUrl, rightUrl, odoUrl] = await Promise.all([
+    const [
+      frontUrl,
+      rearUrl,
+      leftUrl,
+      rightUrl,
+      odoUrl,
+      chassisUrl,
+      rcFrontUrl,
+      rcBackUrl,
+    ] = await Promise.all([
       uploadInspectionFile(files?.image_front, 'front'),
       uploadInspectionFile(files?.image_rear, 'rear'),
       uploadInspectionFile(files?.image_left, 'left'),
       uploadInspectionFile(files?.image_right, 'right'),
       uploadInspectionFile(files?.odometer_image, 'odo'),
+      uploadInspectionFile(files?.chassis_image, 'chassis'),
+      uploadInspectionFile(files?.rc_front_image, 'rc_front'),
+      uploadInspectionFile(files?.rc_back_image, 'rc_back'),
     ]);
 
     // Parse geo-metadata if sent as string
@@ -214,6 +234,9 @@ export class DealerPackageOrderService {
           vehicle_images_meta: vehicleMeta,
           odometer_image: odoUrl,
           odometer_image_meta: odoMeta,
+          chassis_image: chassisUrl,
+          rc_front_image: rcFrontUrl,
+          rc_back_image: rcBackUrl,
           uploaded_by_dealer: uploadedByDealer,
         },
       });
@@ -337,6 +360,9 @@ export class DealerPackageOrderService {
             left: result.vehicle.image_left,
             right: result.vehicle.image_right,
             odometer: result.vehicle.odometer_image,
+            chassis: result.vehicle.chassis_image,
+            rcFront: result.vehicle.rc_front_image,
+            rcBack: result.vehicle.rc_back_image,
           },
         },
       });
@@ -959,6 +985,7 @@ export class DealerPackageOrderService {
       'image_left',
       'image_right',
       'odometer_image',
+      'chassis_image',
     ];
 
     for (const field of requiredFiles) {
@@ -997,12 +1024,24 @@ export class DealerPackageOrderService {
       return result.url;
     };
 
-    const [frontUrl, rearUrl, leftUrl, rightUrl, odoUrl] = await Promise.all([
+    const [
+      frontUrl,
+      rearUrl,
+      leftUrl,
+      rightUrl,
+      odoUrl,
+      chassisUrl,
+      rcFrontUrl,
+      rcBackUrl,
+    ] = await Promise.all([
       uploadFile(files.image_front, 'front'),
       uploadFile(files.image_rear, 'rear'),
       uploadFile(files.image_left, 'left'),
       uploadFile(files.image_right, 'right'),
       uploadFile(files.odometer_image, 'odo'),
+      uploadFile(files.chassis_image, 'chassis'),
+      uploadFile(files.rc_front_image, 'rc_front'),
+      uploadFile(files.rc_back_image, 'rc_back'),
     ]);
 
     let vehicleMeta: any = null;
@@ -1038,6 +1077,9 @@ export class DealerPackageOrderService {
           vehicle_images_meta: vehicleMeta,
           odometer_image: odoUrl,
           odometer_image_meta: odoMeta,
+          chassis_image: chassisUrl,
+          ...(rcFrontUrl ? { rc_front_image: rcFrontUrl } : {}),
+          ...(rcBackUrl ? { rc_back_image: rcBackUrl } : {}),
           uploaded_by_dealer: uploadedByDealer,
         },
       });
@@ -1114,6 +1156,9 @@ export class DealerPackageOrderService {
             left: updatedOrder.vehicle.image_left,
             right: updatedOrder.vehicle.image_right,
             odometer: updatedOrder.vehicle.odometer_image,
+            chassis: updatedOrder.vehicle.chassis_image,
+            rcFront: updatedOrder.vehicle.rc_front_image,
+            rcBack: updatedOrder.vehicle.rc_back_image,
           },
         },
       });
@@ -1455,7 +1500,8 @@ export class DealerPackageOrderService {
       order.vehicle?.image_rear &&
       order.vehicle?.image_left &&
       order.vehicle?.image_right &&
-      order.vehicle?.odometer_image
+      order.vehicle?.odometer_image &&
+      order.vehicle?.chassis_image
     );
 
     return {
@@ -1481,6 +1527,9 @@ export class DealerPackageOrderService {
             left: order.vehicle?.image_left,
             right: order.vehicle?.image_right,
             odometer: order.vehicle?.odometer_image,
+            chassis: order.vehicle?.chassis_image,
+            rc_front: order.vehicle?.rc_front_image,
+            rc_back: order.vehicle?.rc_back_image,
           }
         : null,
     };

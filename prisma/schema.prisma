@@ -1444,6 +1444,10 @@ model dealer_customer_vehicle {
   odometer_image      String? @db.Text
   odometer_image_meta Json?
 
+  chassis_image       String? @db.Text
+  rc_front_image      String? @db.Text
+  rc_back_image       String? @db.Text
+
   uploaded_by_dealer  Boolean @default(true)
 
   created_at DateTime @default(now())

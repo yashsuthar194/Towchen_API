@@ -98,6 +98,15 @@ export class DealerCustomerVehicleResponseDto {
   @ApiPropertyOptional({ example: { latitude: 19.076, longitude: 72.877, captured_at: '2026-10-04' } })
   odometer_image_meta?: any;
 
+  @ApiPropertyOptional({ example: 'https://storage.example.com/chassis.jpg' })
+  chassis_image?: string | null;
+
+  @ApiPropertyOptional({ example: 'https://storage.example.com/rc_front.jpg' })
+  rc_front_image?: string | null;
+
+  @ApiPropertyOptional({ example: 'https://storage.example.com/rc_back.jpg' })
+  rc_back_image?: string | null;
+
   @ApiProperty({
     example: true,
     description: 'True if images were uploaded by dealer, false if to be uploaded by customer',

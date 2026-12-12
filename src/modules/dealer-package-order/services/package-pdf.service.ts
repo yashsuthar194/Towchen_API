@@ -1,4 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
+import * as fs from 'fs/promises';
+import * as path from 'path';
+import { PDFDocument as PdfLibDocument } from 'pdf-lib';
 import PDFKitDocument from 'pdfkit';
 
 // Safeguard against CommonJS default export discrepancies
@@ -54,6 +57,9 @@ export interface PackagePdfData {
       left?: string | null;
       right?: string | null;
       odometer?: string | null;
+      chassis?: string | null;
+      rcFront?: string | null;
+      rcBack?: string | null;
     };
   };
 }
@@ -91,7 +97,10 @@ export class PackagePdfService {
       { label: 'Rear View', url: images.rear },
       { label: 'Left Side', url: images.left },
       { label: 'Right Side', url: images.right },
-      { label: 'Odometer', url: images.odometer },
+      { label: 'Live Odometer', url: images.odometer },
+      { label: 'Chassis / VIN', url: images.chassis },
+      { label: 'RC Front', url: images.rcFront },
+      { label: 'RC Back', url: images.rcBack },
     ];
 
     const validEntries = entries.filter((e): e is { label: string; url: string } =>
@@ -119,7 +128,7 @@ export class PackagePdfService {
   ): void {
     const pageWidth = 595.28;
     const pageHeight = 841.89;
-    const watermarkText = `TOWCHEN • ${orderNumber} • ${regNumber}`;
+    const watermarkText = `NEXTOW • ${orderNumber} • ${regNumber}`;
 
     const cols = [90, 295, 500];
     const rows = [110, 260, 410, 560, 710];
@@ -143,10 +152,73 @@ export class PackagePdfService {
     }
   }
 
+  private termsPdfCache: Buffer | null = null;
+
+  private async loadTermsPdfBuffer(): Promise<Buffer | null> {
+    if (this.termsPdfCache) return this.termsPdfCache;
+
+    const candidatePaths = [
+      path.resolve(__dirname, '../../../assets/TermsAndConditions.pdf'),
+      path.resolve(process.cwd(), 'TermsAndConditions.pdf'),
+      path.resolve(process.cwd(), 'src/assets/TermsAndConditions.pdf'),
+    ];
+
+    for (const filePath of candidatePaths) {
+      try {
+        const buffer = await fs.readFile(filePath);
+        this.termsPdfCache = buffer;
+        return buffer;
+      } catch {
+        // Try next candidate path
+      }
+    }
+
+    this.logger.warn('TermsAndConditions.pdf not found in expected paths');
+    return null;
+  }
+
+  private async appendTermsAndConditions(
+    certificateBuffer: Buffer,
+  ): Promise<Buffer> {
+    try {
+      const termsBuffer = await this.loadTermsPdfBuffer();
+      if (!termsBuffer) return certificateBuffer;
+
+      const [certDoc, termsDoc] = await Promise.all([
+        PdfLibDocument.load(certificateBuffer),
+        PdfLibDocument.load(termsBuffer),
+      ]);
+
+      const copiedPages = await certDoc.copyPages(
+        termsDoc,
+        termsDoc.getPageIndices(),
+      );
+      for (const page of copiedPages) {
+        certDoc.addPage(page);
+      }
+
+      const mergedBytes = await certDoc.save();
+      return Buffer.from(mergedBytes);
+    } catch (err) {
+      this.logger.warn(
+        'Failed to append TermsAndConditions.pdf, returning base certificate',
+        err,
+      );
+      return certificateBuffer;
+    }
+  }
+
   /**
    * Generates a PDF certificate buffer for a dealer package order
    */
   async generateCertificatePdfAsync(data: PackagePdfData): Promise<Buffer> {
+    const certificateBuffer = await this.buildCertificatePdfBufferAsync(data);
+    return this.appendTermsAndConditions(certificateBuffer);
+  }
+
+  private async buildCertificatePdfBufferAsync(
+    data: PackagePdfData,
+  ): Promise<Buffer> {
     const fetchedImages = await this.fetchVehicleImages(data.vehicle.images);
 
     return new Promise((resolve, reject) => {
@@ -155,8 +227,8 @@ export class PackagePdfService {
           size: 'A4',
           margin: 36,
           info: {
-            Title: `Towchen Package Certificate - ${data.orderNumber}`,
-            Author: 'Towchen 24x7 Roadside Assistance',
+            Title: `Nextow Package Certificate - ${data.orderNumber}`,
+            Author: 'Nextow 24x7 Roadside Assistance',
             Subject: 'Vehicle Assistance Package Certificate',
           },
         });
@@ -176,7 +248,7 @@ export class PackagePdfService {
         doc.fillColor('#FFFFFF')
           .fontSize(20)
           .font('Helvetica-Bold')
-          .text('TOWCHEN MOBILITY & ASSISTANCE', margin + 18, margin + 14);
+          .text('NEXTOW MOBILITY & ASSISTANCE', margin + 18, margin + 14);
 
         doc.fontSize(9)
           .font('Helvetica')
@@ -316,9 +388,9 @@ export class PackagePdfService {
 
         doc.fillColor('#854D0E').fontSize(7.5).font('Helvetica-Bold').text('EMERGENCY ASSISTANCE & CLAIM GUIDELINES:', margin + 10, y + 6);
         doc.fontSize(7).font('Helvetica').fillColor('#713F12').text(
-          '1. To report an incident or request hotel accommodation / cab service assistance, contact the 24x7 Towchen Dispatch Helpline.\n' +
+          '1. To report an incident or request hotel accommodation / cab service assistance, contact the 24x7 Nextow Dispatch Helpline.\n' +
           '2. Vehicle must match the verified registration and chassis number recorded in this certificate.\n' +
-          '3. This is a computer-generated electronic certificate issued through authorized Towchen Dealer Partner network.',
+          '3. This is a computer-generated electronic certificate issued through authorized Nextow Dealer Partner network.',
           margin + 10,
           y + 18,
           { width: contentWidth - 20, lineGap: 1.5 },
@@ -328,29 +400,36 @@ export class PackagePdfService {
 
         // 4. VERIFIED VEHICLE INSPECTION IMAGES (if uploaded)
         if (fetchedImages.length > 0) {
-          const imgSectionHeight = 116;
+          const colsPerRow = 4;
+          const totalRows = Math.ceil(fetchedImages.length / colsPerRow);
+          const gap = 8;
+          const cardWidth = (contentWidth - gap * (colsPerRow - 1)) / colsPerRow;
+          const imgHeight = 64;
+          const cardHeight = imgHeight + 20;
+          const imgSectionHeight = 26 + totalRows * (cardHeight + gap);
+
           if (y + imgSectionHeight > 790) {
             this.drawAntiTamperWatermarks(doc, data.orderNumber, data.vehicle.regNumber);
             doc.addPage();
             y = margin;
           }
 
-          y = drawSectionHeader('4. VERIFIED VEHICLE INSPECTION IMAGES', y);
+          y = drawSectionHeader('4. VERIFIED VEHICLE INSPECTION & RC IMAGES', y);
 
-          const gap = 8;
-          const cardWidth = (contentWidth - gap * 4) / 5;
-          const imgHeight = 64;
+          fetchedImages.slice(0, 8).forEach((img, idx) => {
+            const col = idx % colsPerRow;
+            const row = Math.floor(idx / colsPerRow);
+            const x = margin + col * (cardWidth + gap);
+            const cardY = y + row * (cardHeight + gap);
 
-          fetchedImages.slice(0, 5).forEach((img, idx) => {
-            const x = margin + idx * (cardWidth + gap);
             doc
-              .rect(x, y, cardWidth, imgHeight + 20)
+              .rect(x, cardY, cardWidth, cardHeight)
               .strokeColor('#E2E8F0')
               .lineWidth(0.75)
               .stroke();
 
             try {
-              doc.image(img.buffer, x + 3, y + 3, {
+              doc.image(img.buffer, x + 3, cardY + 3, {
                 fit: [cardWidth - 6, imgHeight - 4],
                 align: 'center',
                 valign: 'center',
@@ -360,7 +439,7 @@ export class PackagePdfService {
                 .fontSize(6.5)
                 .font('Helvetica')
                 .fillColor('#94A3B8')
-                .text('Image unavailable', x + 4, y + imgHeight / 2 - 4, {
+                .text('Image unavailable', x + 4, cardY + imgHeight / 2 - 4, {
                   width: cardWidth - 8,
                   align: 'center',
                 });
@@ -370,19 +449,19 @@ export class PackagePdfService {
               .fontSize(6.5)
               .font('Helvetica-Bold')
               .fillColor('#334155')
-              .text(img.label.toUpperCase(), x + 2, y + imgHeight + 4, {
+              .text(img.label.toUpperCase(), x + 2, cardY + imgHeight + 4, {
                 width: cardWidth - 4,
                 align: 'center',
                 ellipsis: true,
               });
           });
 
-          y += imgHeight + 28;
+          y += totalRows * (cardHeight + gap) + 8;
         }
 
         // Footer
         doc.fontSize(7).font('Helvetica').fillColor('#94A3B8').text(
-          `Generated on ${new Date().toLocaleString('en-IN')} | Certificate ID: ${data.orderNumber} | Towchen Mobility Services India Pvt Ltd`,
+          `Generated on ${new Date().toLocaleString('en-IN')} | Certificate ID: ${data.orderNumber} | Nextow Mobility Services India Pvt Ltd`,
           margin,
           y < 800 ? y : 800,
           { align: 'center', width: contentWidth },

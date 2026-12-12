@@ -78,6 +78,9 @@ export class DealerPackageOrderController {
       { name: 'image_left', maxCount: 1 },
       { name: 'image_right', maxCount: 1 },
       { name: 'odometer_image', maxCount: 1 },
+      { name: 'chassis_image', maxCount: 1 },
+      { name: 'rc_front_image', maxCount: 1 },
+      { name: 'rc_back_image', maxCount: 1 },
     ]),
   )
   async uploadCustomerInspection(
@@ -90,6 +93,9 @@ export class DealerPackageOrderController {
       image_left?: Express.Multer.File[];
       image_right?: Express.Multer.File[];
       odometer_image?: Express.Multer.File[];
+      chassis_image?: Express.Multer.File[];
+      rc_front_image?: Express.Multer.File[];
+      rc_back_image?: Express.Multer.File[];
     },
   ) {
     const inspectionFiles = {
@@ -98,6 +104,9 @@ export class DealerPackageOrderController {
       image_left: files?.image_left?.[0],
       image_right: files?.image_right?.[0],
       odometer_image: files?.odometer_image?.[0],
+      chassis_image: files?.chassis_image?.[0],
+      rc_front_image: files?.rc_front_image?.[0],
+      rc_back_image: files?.rc_back_image?.[0],
     };
 
     const updated = await this.orderService.uploadCustomerInspectionAsync(
@@ -187,6 +196,9 @@ export class DealerPackageOrderController {
         image_left: { type: 'string', format: 'binary' },
         image_right: { type: 'string', format: 'binary' },
         odometer_image: { type: 'string', format: 'binary' },
+        chassis_image: { type: 'string', format: 'binary' },
+        rc_front_image: { type: 'string', format: 'binary' },
+        rc_back_image: { type: 'string', format: 'binary' },
         uploaded_by_dealer: {
           type: 'boolean',
           example: true,
@@ -203,6 +215,9 @@ export class DealerPackageOrderController {
       { name: 'image_left', maxCount: 1 },
       { name: 'image_right', maxCount: 1 },
       { name: 'odometer_image', maxCount: 1 },
+      { name: 'chassis_image', maxCount: 1 },
+      { name: 'rc_front_image', maxCount: 1 },
+      { name: 'rc_back_image', maxCount: 1 },
     ]),
   )
   async createOrder(
@@ -214,6 +229,9 @@ export class DealerPackageOrderController {
       image_left?: Express.Multer.File[];
       image_right?: Express.Multer.File[];
       odometer_image?: Express.Multer.File[];
+      chassis_image?: Express.Multer.File[];
+      rc_front_image?: Express.Multer.File[];
+      rc_back_image?: Express.Multer.File[];
     },
   ) {
     const dealerId = this.callerService.getUserId();
@@ -224,6 +242,9 @@ export class DealerPackageOrderController {
       image_left: files?.image_left?.[0],
       image_right: files?.image_right?.[0],
       odometer_image: files?.odometer_image?.[0],
+      chassis_image: files?.chassis_image?.[0],
+      rc_front_image: files?.rc_front_image?.[0],
+      rc_back_image: files?.rc_back_image?.[0],
     };
 
     const order = await this.orderService.createOrderAsync(
@@ -405,6 +426,9 @@ export class DealerPackageOrderController {
       { name: 'image_left', maxCount: 1 },
       { name: 'image_right', maxCount: 1 },
       { name: 'odometer_image', maxCount: 1 },
+      { name: 'chassis_image', maxCount: 1 },
+      { name: 'rc_front_image', maxCount: 1 },
+      { name: 'rc_back_image', maxCount: 1 },
     ]),
   )
   async uploadInspection(
@@ -417,6 +441,9 @@ export class DealerPackageOrderController {
       image_left?: Express.Multer.File[];
       image_right?: Express.Multer.File[];
       odometer_image?: Express.Multer.File[];
+      chassis_image?: Express.Multer.File[];
+      rc_front_image?: Express.Multer.File[];
+      rc_back_image?: Express.Multer.File[];
     },
   ) {
     const inspectionFiles = {
@@ -425,6 +452,9 @@ export class DealerPackageOrderController {
       image_left: files?.image_left?.[0],
       image_right: files?.image_right?.[0],
       odometer_image: files?.odometer_image?.[0],
+      chassis_image: files?.chassis_image?.[0],
+      rc_front_image: files?.rc_front_image?.[0],
+      rc_back_image: files?.rc_back_image?.[0],
     };
 
     const callerId = this.callerService.getUserId();
