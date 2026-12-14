@@ -1376,19 +1376,27 @@ enum DealerPayoutRequestStatus {
 }
 
 model dealer_package_plan {
-  id                  Int      @id @default(autoincrement())
-  name                String   @db.VarChar(255)
-  plan_period_months  Int
-  incidents           Int
-  distance_km         Float
-  hotel_accommodation Int      @default(0)
-  cab_service         Int      @default(0)
-  price_basic         Float    @default(0.0)
-  price_standard      Float    @default(0.0)
-  price_premium       Float    @default(0.0)
-  is_active           Boolean  @default(true)
-  created_at          DateTime @default(now())
-  updated_at          DateTime @updatedAt
+  id                   Int      @id @default(autoincrement())
+  name                 String   @db.VarChar(255)
+  plan_period_months   Int
+  incidents            Int
+  distance_km          Float
+  hotel_accommodation  Int      @default(0)
+  cab_service          Int      @default(0)
+  jumpstart_included   Boolean  @default(true)
+  flat_tyre_included   Boolean  @default(true)
+  key_lockout_included Boolean  @default(true)
+  fuel_delivery_liters Int      @default(0)
+  mechanic_tier        String   @default("Basic") @db.VarChar(50)
+  hydra_basic          Int      @default(0)
+  hydra_standard       Int      @default(0)
+  hydra_premium        Int      @default(0)
+  price_basic          Float    @default(0.0)
+  price_standard       Float    @default(0.0)
+  price_premium        Float    @default(0.0)
+  is_active            Boolean  @default(true)
+  created_at           DateTime @default(now())
+  updated_at           DateTime @updatedAt
 
   orders dealer_package_order[]
 }
@@ -1483,6 +1491,10 @@ model dealer_package_order {
   hotel_accommodation_used    Int        @default(0)
   cab_service_allowed         Int        @default(0)
   cab_service_used            Int        @default(0)
+  fuel_delivery_liters        Int        @default(0)
+  mechanic_tier               String     @default("Basic") @db.VarChar(50)
+  hydra_allowed               Int        @default(0)
+  hydra_used                  Int        @default(0)
   admin_notes                 String?    @db.Text
 
   start_date      DateTime
@@ -1792,6 +1804,7 @@ enum DisputeRole {
 enum DisputeStatus {
   PendingResolution
   PendingVerification
+  ReturnedToResolver
   PendingFinalization
   PermissionGranted
   Terminated
@@ -1807,6 +1820,7 @@ enum DisputeAction {
   Submit
   Resolve
   Verify
+  SendBack
   Finalize
   Reject
 }

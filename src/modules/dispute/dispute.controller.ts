@@ -20,6 +20,7 @@ import {
 } from '@nestjs/swagger';
 import { DisputeService } from './dispute.service';
 import { CreateDisputeDto } from './dto/create-dispute.dto';
+import { ResolveDisputeDto } from './dto/resolve-dispute.dto';
 import { VerifyDisputeDto } from './dto/verify-dispute.dto';
 import { DisputeActionDto } from './dto/dispute-action.dto';
 import { RejectDisputeDto } from './dto/reject-dispute.dto';
@@ -118,7 +119,7 @@ export class DisputeController {
   @ApiResponseDto(DisputeResponseDto, false, 200)
   async resolve(
     @Param('id', ParseIntPipe) id: number,
-    @Body() dto: DisputeActionDto,
+    @Body() dto: ResolveDisputeDto,
   ): Promise<ResponseDto<any>> {
     const caller = this.callerService.getCaller();
     const result = await this.disputeService.resolve(id, dto, caller);
@@ -137,7 +138,7 @@ export class DisputeController {
   @ApiResponseDto(DisputeResponseDto, false, 200)
   async approve(
     @Param('id', ParseIntPipe) id: number,
-    @Body() dto: DisputeActionDto,
+    @Body() dto: ResolveDisputeDto,
   ): Promise<ResponseDto<any>> {
     return this.resolve(id, dto);
   }
@@ -162,12 +163,34 @@ export class DisputeController {
   @ApiResponseDto(DisputeResponseDto, false, 200)
   async verify(
     @Param('id', ParseIntPipe) id: number,
-    @Body() dto: VerifyDisputeDto,
+    @Body() dto: DisputeActionDto,
   ): Promise<ResponseDto<any>> {
     const caller = this.callerService.getCaller();
     const result = await this.disputeService.verify(id, dto, caller);
     return ResponseDto.success(
-      'Dispute verified and price adjusted by Verifier. Advanced to Step 4 (Finalization).',
+      'Dispute verified by Verifier. Advanced to Step 4 (Finalization).',
+      result,
+    );
+  }
+
+  @Post(':id/send-back')
+  @RequireDisputeRole(DisputeRole.Verifier)
+  @ApiOperation({
+    summary: 'Step 3 (Branch B): Send dispute back to Resolver (Role: Verifier)',
+    description:
+      'Returns the dispute to Step 2 (`Resolution`) with status `ReturnedToResolver` so only the Resolver Admin can update `approved_amount` and resubmit.\n\n' +
+      '**Required Role:** Verifier (or SuperAdmin).',
+  })
+  @ApiParam({ name: 'id', description: 'Numeric ID of the dispute request', example: 1 })
+  @ApiResponseDto(DisputeResponseDto, false, 200)
+  async sendBack(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: RejectDisputeDto,
+  ): Promise<ResponseDto<any>> {
+    const caller = this.callerService.getCaller();
+    const result = await this.disputeService.sendBack(id, dto, caller);
+    return ResponseDto.success(
+      'Dispute sent back to Resolver for correction.',
       result,
     );
   }

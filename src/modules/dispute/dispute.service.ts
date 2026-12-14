@@ -21,6 +21,7 @@ import {
   OrderActivityType,
 } from '@prisma/client';
 import { CreateDisputeDto } from './dto/create-dispute.dto';
+import { ResolveDisputeDto } from './dto/resolve-dispute.dto';
 import { VerifyDisputeDto } from './dto/verify-dispute.dto';
 import { DisputeActionDto } from './dto/dispute-action.dto';
 import { RejectDisputeDto } from './dto/reject-dispute.dto';
@@ -263,7 +264,7 @@ export class DisputeService {
   // STEP 2: RESOLUTION (Role: Resolver)
   // ─────────────────────────────────────────────────────────────────────────
 
-  async resolve(id: number, dto: DisputeActionDto, caller: JwtPayload) {
+  async resolve(id: number, dto: ResolveDisputeDto, caller: JwtPayload) {
     await this.verifyCallerDisputeRole(caller, DisputeRole.Resolver);
 
     const dispute = await this.prisma.dispute_request.findUnique({
@@ -276,11 +277,19 @@ export class DisputeService {
     }
 
     if (
-      dispute.status !== DisputeStatus.PendingResolution ||
+      (dispute.status !== DisputeStatus.PendingResolution &&
+        dispute.status !== DisputeStatus.ReturnedToResolver) ||
       dispute.current_step !== DisputeStep.Resolution
     ) {
       throw new BadRequestException(
-        `Dispute #${id} cannot be resolved at current state (Status: ${dispute.status}, Step: ${dispute.current_step}). Expected: PendingResolution at step Resolution.`,
+        `Dispute #${id} cannot be resolved at current state (Status: ${dispute.status}, Step: ${dispute.current_step}). Expected: PendingResolution or ReturnedToResolver at step Resolution.`,
+      );
+    }
+
+    const approvedAmount = Number(dto.approved_amount);
+    if (approvedAmount < 0 || approvedAmount > dispute.demanded_amount) {
+      throw new BadRequestException(
+        `Approved amount (₹${approvedAmount}) must be between ₹0 and claimed amount (₹${dispute.demanded_amount}).`,
       );
     }
 
@@ -290,6 +299,7 @@ export class DisputeService {
         data: {
           status: DisputeStatus.PendingVerification,
           current_step: DisputeStep.Verification,
+          approved_amount: approvedAmount,
         },
       });
 
@@ -298,32 +308,36 @@ export class DisputeService {
           dispute_request_id: id,
           step: DisputeStep.Resolution,
           action: DisputeAction.Resolve,
-          previous_status: DisputeStatus.PendingResolution,
+          previous_status: dispute.status,
           new_status: DisputeStatus.PendingVerification,
           performed_by_id: caller.id,
           performed_by_role: caller.type,
           actor_dispute_role: DisputeRole.Resolver,
           demanded_amount: dispute.demanded_amount,
-          approved_amount: dispute.approved_amount,
-          remarks: dto.remarks?.trim() || 'Dispute resolved at Step 2 by Resolver.',
+          approved_amount: approvedAmount,
+          remarks:
+            dto.remarks?.trim() ||
+            `Dispute evaluated by Resolver. Approved amount set to ₹${approvedAmount} (claimed: ₹${dispute.demanded_amount}).`,
         },
       });
 
-      this.logger.log(`Dispute #${id} (${dispute.formated_id}) resolved at Step 2 by Admin #${caller.id}.`);
+      this.logger.log(
+        `Dispute #${id} (${dispute.formated_id}) resolved at Step 2 by Admin #${caller.id}. Approved Amount: ₹${approvedAmount}.`,
+      );
       return updated;
     });
   }
 
   // Backward-compatible alias for Step 2
-  async approve(id: number, dto: DisputeActionDto, caller: JwtPayload) {
+  async approve(id: number, dto: ResolveDisputeDto, caller: JwtPayload) {
     return this.resolve(id, dto, caller);
   }
 
   // ─────────────────────────────────────────────────────────────────────────
-  // STEP 3: VERIFICATION (Role: Verifier) — Price Adjustment Allowed!
+  // STEP 3: VERIFICATION (Role: Verifier) — Independent Audit (Amounts Locked)
   // ─────────────────────────────────────────────────────────────────────────
 
-  async verify(id: number, dto: VerifyDisputeDto, caller: JwtPayload) {
+  async verify(id: number, dto: DisputeActionDto, caller: JwtPayload) {
     await this.verifyCallerDisputeRole(caller, DisputeRole.Verifier);
 
     const dispute = await this.prisma.dispute_request.findUnique({
@@ -362,19 +376,12 @@ export class DisputeService {
       }
     }
 
-    // Determine the approved amount (Admin can modify or retain demanded amount)
-    const finalApprovedAmount =
-      dto.approved_amount !== undefined && dto.approved_amount !== null
-        ? Number(dto.approved_amount)
-        : dispute.approved_amount ?? dispute.demanded_amount;
-
     return this.prisma.$transaction(async (tx) => {
       const updated = await tx.dispute_request.update({
         where: { id },
         data: {
           status: DisputeStatus.PendingFinalization,
           current_step: DisputeStep.Finalization,
-          approved_amount: finalApprovedAmount,
         },
       });
 
@@ -389,20 +396,88 @@ export class DisputeService {
           performed_by_role: caller.type,
           actor_dispute_role: DisputeRole.Verifier,
           demanded_amount: dispute.demanded_amount,
-          approved_amount: finalApprovedAmount,
+          approved_amount: dispute.approved_amount,
           remarks:
             dto.remarks?.trim() ||
-            `Dispute verified at Step 3. Amount verified as ₹${finalApprovedAmount} (demanded: ₹${dispute.demanded_amount}).`,
-          metadata: {
-            original_demanded: dispute.demanded_amount,
-            verified_amount: finalApprovedAmount,
-            amount_adjusted: finalApprovedAmount !== dispute.demanded_amount,
-          },
+            `Dispute verified at Step 3. Approved amount ₹${dispute.approved_amount ?? 0} cleared for finalization.`,
         },
       });
 
       this.logger.log(
-        `Dispute #${id} (${dispute.formated_id}) verified at Step 3 by Admin #${caller.id}. Verified Amount: ₹${finalApprovedAmount}.`,
+        `Dispute #${id} (${dispute.formated_id}) verified at Step 3 by Admin #${caller.id}. Approved Amount: ₹${dispute.approved_amount}.`,
+      );
+      return updated;
+    });
+  }
+
+  // ─────────────────────────────────────────────────────────────────────────
+  // STEP 3 (BRANCH B): SEND BACK TO RESOLVER (Role: Verifier)
+  // ─────────────────────────────────────────────────────────────────────────
+
+  async sendBack(id: number, dto: RejectDisputeDto, caller: JwtPayload) {
+    await this.verifyCallerDisputeRole(caller, DisputeRole.Verifier);
+
+    const dispute = await this.prisma.dispute_request.findUnique({
+      where: { id },
+    });
+
+    if (!dispute) {
+      throw new NotFoundException(`Dispute #${id} was not found.`);
+    }
+
+    if (
+      dispute.status !== DisputeStatus.PendingVerification ||
+      dispute.current_step !== DisputeStep.Verification
+    ) {
+      throw new BadRequestException(
+        `Dispute #${id} cannot be sent back at current state (Status: ${dispute.status}, Step: ${dispute.current_step}). Expected: PendingVerification at step Verification.`,
+      );
+    }
+
+    if (caller.type !== Role.SuperAdmin) {
+      const step2Resolution = await this.prisma.dispute_audit_log.findFirst({
+        where: {
+          dispute_request_id: id,
+          step: DisputeStep.Resolution,
+          action: DisputeAction.Resolve,
+          performed_by_id: caller.id,
+        },
+      });
+
+      if (step2Resolution) {
+        throw new ForbiddenException(
+          'Separation of duties violation: The administrator who resolved Step 2 cannot send back Step 3 for the same dispute.',
+        );
+      }
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      const updated = await tx.dispute_request.update({
+        where: { id },
+        data: {
+          status: DisputeStatus.ReturnedToResolver,
+          current_step: DisputeStep.Resolution,
+        },
+      });
+
+      await tx.dispute_audit_log.create({
+        data: {
+          dispute_request_id: id,
+          step: DisputeStep.Verification,
+          action: DisputeAction.SendBack,
+          previous_status: DisputeStatus.PendingVerification,
+          new_status: DisputeStatus.ReturnedToResolver,
+          performed_by_id: caller.id,
+          performed_by_role: caller.type,
+          actor_dispute_role: DisputeRole.Verifier,
+          demanded_amount: dispute.demanded_amount,
+          approved_amount: dispute.approved_amount,
+          remarks: dto.remarks.trim(),
+        },
+      });
+
+      this.logger.log(
+        `Dispute #${id} (${dispute.formated_id}) sent back to Resolver by Admin #${caller.id}.`,
       );
       return updated;
     });
@@ -453,11 +528,16 @@ export class DisputeService {
 
     return this.prisma.$transaction(async (tx) => {
       const now = new Date();
+      const isZeroRejection = (dispute.approved_amount ?? 0) === 0;
+      const targetStatus = isZeroRejection
+        ? DisputeStatus.Terminated
+        : DisputeStatus.PermissionGranted;
+
       const updated = await tx.dispute_request.update({
         where: { id },
         data: {
-          status: DisputeStatus.PermissionGranted,
-          finalized_at: now,
+          status: targetStatus,
+          ...(isZeroRejection ? { terminated_at: now } : { finalized_at: now }),
         },
       });
 
@@ -467,7 +547,7 @@ export class DisputeService {
           step: DisputeStep.Finalization,
           action: DisputeAction.Finalize,
           previous_status: DisputeStatus.PendingFinalization,
-          new_status: DisputeStatus.PermissionGranted,
+          new_status: targetStatus,
           performed_by_id: caller.id,
           performed_by_role: caller.type,
           actor_dispute_role: DisputeRole.Finalizer,
@@ -475,12 +555,14 @@ export class DisputeService {
           approved_amount: dispute.approved_amount,
           remarks:
             dto.remarks?.trim() ||
-            'Dispute finalized at Step 4. Permission Granted. Final dispute amount resolved.',
+            (isZeroRejection
+              ? 'Dispute finalized at Step 4 with ₹0 approved amount (Rejected).'
+              : 'Dispute finalized at Step 4. Permission Granted. Final dispute amount resolved.'),
         },
       });
 
       this.logger.log(
-        `Dispute #${id} (${dispute.formated_id}) finalized at Step 4 by Admin #${caller.id}. Status: PermissionGranted, Approved Amount: ₹${dispute.approved_amount}. 24-hour countdown for Order #${dispute.order_id} closure begins now.`,
+        `Dispute #${id} (${dispute.formated_id}) finalized at Step 4 by Admin #${caller.id}. Status: ${targetStatus}, Approved Amount: ₹${dispute.approved_amount}. 24-hour countdown for Order #${dispute.order_id} closure begins now.`,
       );
       await this.orderActivityService?.logActivitySafe(
         {
@@ -493,7 +575,7 @@ export class DisputeService {
           metadata: {
             dispute_id: id,
             approved_amount: dispute.approved_amount,
-            status: DisputeStatus.PermissionGranted,
+            status: targetStatus,
           },
         },
         tx,

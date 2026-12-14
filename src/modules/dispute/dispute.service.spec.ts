@@ -248,7 +248,11 @@ describe('DisputeService', () => {
         current_step: DisputeStep.Verification,
       });
 
-      const result = await service.resolve(1, { remarks: 'Valid toll receipt' }, resolverAdmin);
+      const result = await service.resolve(
+        1,
+        { approved_amount: 500.0, remarks: 'Valid toll receipt' },
+        resolverAdmin,
+      );
       expect(result.status).toBe(DisputeStatus.PendingVerification);
       expect(prisma.dispute_audit_log.create).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -292,7 +296,7 @@ describe('DisputeService', () => {
 
       const result = await service.verify(
         1,
-        { approved_amount: 350.0, remarks: 'Verified toll receipt shows 350' },
+        { remarks: 'Verified toll receipt shows 350' },
         verifierAdmin,
       );
 
@@ -304,7 +308,7 @@ describe('DisputeService', () => {
             step: DisputeStep.Verification,
             previous_status: DisputeStatus.PendingVerification,
             new_status: DisputeStatus.PendingFinalization,
-            approved_amount: 350.0,
+            approved_amount: 500.0,
           }),
         }),
       );
@@ -332,7 +336,7 @@ describe('DisputeService', () => {
       });
 
       await expect(
-        service.verify(1, { approved_amount: 350.0 }, resolverAdmin),
+        service.verify(1, { remarks: 'Attempting self-verify' }, resolverAdmin),
       ).rejects.toThrow(/Separation of duties violation/);
     });
   });
