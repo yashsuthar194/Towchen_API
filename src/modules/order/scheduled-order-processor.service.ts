@@ -39,15 +39,21 @@ export class ScheduledOrderProcessorService {
 
   @Cron('*/2 * * * *') // every 2 minutes
   async processScheduledOrders(): Promise<void> {
-    const due = await this.claimDueOrders();
+    try {
+      const due = await this.claimDueOrders();
 
-    if (due.length === 0) return;
+      if (due.length === 0) return;
 
-    this.logger.log(`Processing ${due.length} due scheduled order(s)`);
+      this.logger.log(`Processing ${due.length} due scheduled order(s)`);
 
-    // Process sequentially to avoid flooding external APIs (Maps) in parallel
-    for (const row of due) {
-      await this.promoteSingle(row);
+      // Process sequentially to avoid flooding external APIs (Maps) in parallel
+      for (const row of due) {
+        await this.promoteSingle(row);
+      }
+    } catch (error) {
+      this.logger.error(
+        `Scheduled order cron failed: ${error instanceof Error ? error.message : String(error)}`,
+      );
     }
   }
 
@@ -55,20 +61,26 @@ export class ScheduledOrderProcessorService {
 
   @Cron(CronExpression.EVERY_10_MINUTES)
   async recoverStaleProcessingRows(): Promise<void> {
-    const cutoff = new Date(Date.now() - STALE_PROCESSING_TIMEOUT_MINUTES * 60 * 1000);
+    try {
+      const cutoff = new Date(Date.now() - STALE_PROCESSING_TIMEOUT_MINUTES * 60 * 1000);
 
-    // Use $executeRaw so we can compare two columns (attempt_count < max_attempts)
-    // which Prisma's updateMany WHERE clause does not support natively.
-    const result = await this._prisma.$executeRaw`
-      UPDATE "scheduled_order"
-      SET    "status" = 'Pending'
-      WHERE  "status" = 'Processing'
-        AND  "last_attempted_at" < ${cutoff}
-        AND  "attempt_count" < "max_attempts"
-    `;
+      // Use $executeRaw so we can compare two columns (attempt_count < max_attempts)
+      // which Prisma's updateMany WHERE clause does not support natively.
+      const result = await this._prisma.$executeRaw`
+        UPDATE "scheduled_order"
+        SET    "status" = 'Pending'
+        WHERE  "status" = 'Processing'
+          AND  "last_attempted_at" < ${cutoff}
+          AND  "attempt_count" < "max_attempts"
+      `;
 
-    if (result > 0) {
-      this.logger.warn(`Recovered ${result} stale Processing row(s) back to Pending`);
+      if (result > 0) {
+        this.logger.warn(`Recovered ${result} stale Processing row(s) back to Pending`);
+      }
+    } catch (error) {
+      this.logger.error(
+        `Stale processing recovery cron failed: ${error instanceof Error ? error.message : String(error)}`,
+      );
     }
   }
 

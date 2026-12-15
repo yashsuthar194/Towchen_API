@@ -1,8 +1,8 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from 'src/core/prisma/prisma.service';
-import { CreateDealerPackagePlanDto } from './dto/create-dealer-package-plan.dto';
+import { CreateDealerPackagePlanDto, IncludedRoadsideServiceDto } from './dto/create-dealer-package-plan.dto';
 import { UpdateDealerPackagePlanDto } from './dto/update-dealer-package-plan.dto';
-import { CarSegment } from '@prisma/client';
+import { CarSegment, Prisma } from '@prisma/client';
 
 @Injectable()
 export class DealerPackagePlanService {
@@ -46,6 +46,7 @@ export class DealerPackagePlanService {
         price_basic: dto.price_basic,
         price_standard: dto.price_standard,
         price_premium: dto.price_premium,
+        included_services: (dto.included_services ?? []) as unknown as Prisma.InputJsonValue,
         is_active: dto.is_active ?? true,
       },
     });
@@ -101,10 +102,31 @@ export class DealerPackagePlanService {
   async updatePlanAsync(id: number, dto: UpdateDealerPackagePlanDto) {
     await this.findOneAsync(id);
 
+    const { included_services, ...rest } = dto;
     return this.prisma.dealer_package_plan.update({
       where: { id },
       data: {
-        ...dto,
+        ...rest,
+        ...(included_services !== undefined
+          ? { included_services: included_services as unknown as Prisma.InputJsonValue }
+          : {}),
+      },
+    });
+  }
+
+  /**
+   * Updates only the included roadside services list for a package plan (Admin)
+   */
+  async updateIncludedServicesAsync(
+    id: number,
+    included_services: IncludedRoadsideServiceDto[],
+  ) {
+    await this.findOneAsync(id);
+
+    return this.prisma.dealer_package_plan.update({
+      where: { id },
+      data: {
+        included_services: included_services as unknown as Prisma.InputJsonValue,
       },
     });
   }

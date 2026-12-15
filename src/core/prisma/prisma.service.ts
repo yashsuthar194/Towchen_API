@@ -9,12 +9,22 @@ import { Pool } from 'pg';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
 
+const poolLogger = new Logger('PrismaPool');
+
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
   ssl: {
     rejectUnauthorized: false,
   },
+  connectionTimeoutMillis: 10_000,
+  idleTimeoutMillis: 30_000,
+  keepAlive: true,
 });
+
+pool.on('error', (err) => {
+  poolLogger.error(`Unexpected idle PostgreSQL client error: ${err.message}`);
+});
+
 const adapter = new PrismaPg(pool);
 
 @Injectable()
@@ -47,6 +57,7 @@ export class PrismaService
 
   async onModuleDestroy() {
     await this.$disconnect();
+    await pool.end();
     this._logger.log('Database connection closed');
   }
 

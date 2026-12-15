@@ -14,6 +14,7 @@ import { ApiTags, ApiOperation, ApiBearerAuth, ApiBody } from '@nestjs/swagger';
 import { DealerPackagePlanService } from './dealer-package-plan.service';
 import { CreateDealerPackagePlanDto } from './dto/create-dealer-package-plan.dto';
 import { UpdateDealerPackagePlanDto } from './dto/update-dealer-package-plan.dto';
+import { UpdateIncludedServicesDto } from './dto/update-included-services.dto';
 import { DealerPackagePlanQueryDto } from './dto/dealer-package-plan-query.dto';
 import { DealerPackagePlanDto } from './dto/dealer-package-plan-response.dto';
 import { ResponseDto } from 'src/core/response/dto/response.dto';
@@ -96,6 +97,28 @@ export class DealerPackagePlanController {
     const plan = await this.planService.updatePlanAsync(id, dto);
     return ResponseDto.updated(
       'Dealer package plan updated successfully',
+      plan as any,
+    );
+  }
+
+  @Put(':id/included-services')
+  @ApiBearerAuth('JWT-auth')
+  @UseGuards(JwtAuthGuard, AdminGuard)
+  @ApiOperation({
+    summary: 'Update included roadside services for a package plan (Admin only)',
+  })
+  @ApiBody({ type: UpdateIncludedServicesDto })
+  @ApiResponseDto(DealerPackagePlanDto)
+  async updateIncludedServices(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: UpdateIncludedServicesDto,
+  ): Promise<ResponseDto<DealerPackagePlanDto>> {
+    const plan = await this.planService.updateIncludedServicesAsync(
+      id,
+      dto.included_services,
+    );
+    return ResponseDto.updated(
+      'Included roadside services updated successfully',
       plan as any,
     );
   }

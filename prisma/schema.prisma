@@ -1394,6 +1394,7 @@ model dealer_package_plan {
   price_basic          Float    @default(0.0)
   price_standard       Float    @default(0.0)
   price_premium        Float    @default(0.0)
+  included_services    Json     @default("[]")
   is_active            Boolean  @default(true)
   created_at           DateTime @default(now())
   updated_at           DateTime @updatedAt

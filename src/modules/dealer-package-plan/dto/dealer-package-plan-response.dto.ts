@@ -1,5 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { CarSegment } from '@prisma/client';
+import { IncludedRoadsideServiceDto } from './create-dealer-package-plan.dto';
 
 export class DealerPackagePlanDto {
   @ApiProperty({ example: 1 })
@@ -34,6 +35,9 @@ export class DealerPackagePlanDto {
 
   @ApiProperty({ example: true })
   is_active: boolean;
+
+  @ApiProperty({ type: [IncludedRoadsideServiceDto] })
+  included_services: IncludedRoadsideServiceDto[];
 
   @ApiProperty({ example: '2026-10-04T12:00:00.000Z' })
   created_at: Date;

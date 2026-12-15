@@ -391,63 +391,69 @@ export class AdminPackageOrderService {
    */
   @Cron(CronExpression.EVERY_MINUTE)
   async activateDueScheduledOrders(): Promise<void> {
-    const now = new Date();
+    try {
+      const now = new Date();
 
-    const dueOrders = await this.prisma.admin_package_order.findMany({
-      where: {
-        status: OrderStatus.Scheduled,
-        dispatch_type: DispatchType.ScheduledLater,
-        activation_time: { lte: now },
-      },
-      include: {
-        dealer_package_order: {
-          select: {
-            id: true,
-            formated_id: true,
-            status: true,
-            expiry_date: true,
-          },
-        },
-      },
-    });
-
-    if (dueOrders.length === 0) return;
-
-    this.logger.log(`Found ${dueOrders.length} due scheduled package order(s) for activation.`);
-
-    for (const order of dueOrders) {
-      // Edge Case: Has the underlying package contract expired or been suspended since booking?
-      const pkg = order.dealer_package_order;
-      if (pkg.status !== 'Active' || new Date(pkg.expiry_date) < now) {
-        this.logger.warn(
-          `Cannot activate Scheduled Order #${order.id} (${order.formated_id}): Underlying Package #${pkg.id} (${pkg.formated_id}) is ${pkg.status} or expired on ${pkg.expiry_date.toISOString().split('T')[0]}.`,
-        );
-        // Leave in Scheduled or mark with admin alert remarks rather than silently failing
-        await this.prisma.admin_package_order.update({
-          where: { id: order.id },
-          data: {
-            remarks: `${order.remarks ? order.remarks + ' | ' : ''}Activation Hold: Package contract is ${pkg.status} or expired.`,
-          },
-        });
-        continue;
-      }
-
-      // Atomic claim to transition Scheduled -> Assigned (Driver already pre-assigned)
-      const claimed = await this.prisma.admin_package_order.updateMany({
+      const dueOrders = await this.prisma.admin_package_order.findMany({
         where: {
-          id: order.id,
           status: OrderStatus.Scheduled,
+          dispatch_type: DispatchType.ScheduledLater,
+          activation_time: { lte: now },
         },
-        data: {
-          status: OrderStatus.Assigned,
+        include: {
+          dealer_package_order: {
+            select: {
+              id: true,
+              formated_id: true,
+              status: true,
+              expiry_date: true,
+            },
+          },
         },
       });
 
-      if (claimed.count === 1) {
-        this.logger.log(
-          `Scheduled package order #${order.id} (${order.formated_id}) has been ACTIVATED (Status: Assigned) at ${now.toISOString()}. Driver #${order.driver_id} is active.`,
-        );
+      if (dueOrders.length === 0) return;
+
+      this.logger.log(`Found ${dueOrders.length} due scheduled package order(s) for activation.`);
+
+      for (const order of dueOrders) {
+        // Edge Case: Has the underlying package contract expired or been suspended since booking?
+        const pkg = order.dealer_package_order;
+        if (pkg.status !== 'Active' || new Date(pkg.expiry_date) < now) {
+          this.logger.warn(
+            `Cannot activate Scheduled Order #${order.id} (${order.formated_id}): Underlying Package #${pkg.id} (${pkg.formated_id}) is ${pkg.status} or expired on ${pkg.expiry_date.toISOString().split('T')[0]}.`,
+          );
+          // Leave in Scheduled or mark with admin alert remarks rather than silently failing
+          await this.prisma.admin_package_order.update({
+            where: { id: order.id },
+            data: {
+              remarks: `${order.remarks ? order.remarks + ' | ' : ''}Activation Hold: Package contract is ${pkg.status} or expired.`,
+            },
+          });
+          continue;
+        }
+
+        // Atomic claim to transition Scheduled -> Assigned (Driver already pre-assigned)
+        const claimed = await this.prisma.admin_package_order.updateMany({
+          where: {
+            id: order.id,
+            status: OrderStatus.Scheduled,
+          },
+          data: {
+            status: OrderStatus.Assigned,
+          },
+        });
+
+        if (claimed.count === 1) {
+          this.logger.log(
+            `Scheduled package order #${order.id} (${order.formated_id}) has been ACTIVATED (Status: Assigned) at ${now.toISOString()}. Driver #${order.driver_id} is active.`,
+          );
+        }
       }
+    } catch (error) {
+      this.logger.error(
+        `Scheduled package order activation cron failed: ${error instanceof Error ? error.message : String(error)}`,
+      );
     }
   }
 
