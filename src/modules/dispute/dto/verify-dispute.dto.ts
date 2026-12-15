@@ -17,7 +17,7 @@ export class VerifyDisputeDto {
   @Type(() => Number)
   @IsNumber()
   @Min(0)
-  approved_amount?: number;
+  resolved_amount?: number;
 
   @ApiPropertyOptional({
     description: 'Verification notes or justification for amount adjustment',

@@ -154,7 +154,7 @@ export class DisputeController {
     description:
       'Verifies the correctness of Step 2 Resolution, inspects proof, and **allows editing the payable price**.\n\n' +
       '**Features:**\n' +
-      '- Administrator can adjust `approved_amount` (e.g. adjust down from demanded ₹500 to verified ₹350).\n' +
+      '- Administrator can adjust `resolved_amount` (e.g. adjust down from demanded ₹500 to verified ₹350).\n' +
       '- Advances to Step 4 (`Finalization`).\n' +
       '- Enforces separation of duties (Step 2 Approver cannot verify Step 3).\n\n' +
       '**Required Role:** Verifier (or SuperAdmin).',
@@ -178,7 +178,7 @@ export class DisputeController {
   @ApiOperation({
     summary: 'Step 3 (Branch B): Send dispute back to Resolver (Role: Verifier)',
     description:
-      'Returns the dispute to Step 2 (`Resolution`) with status `ReturnedToResolver` so only the Resolver Admin can update `approved_amount` and resubmit.\n\n' +
+      'Returns the dispute to Step 2 (`Resolution`) with status `ReturnedToResolver` so only the Resolver Admin can update `resolved_amount` and resubmit.\n\n' +
       '**Required Role:** Verifier (or SuperAdmin).',
   })
   @ApiParam({ name: 'id', description: 'Numeric ID of the dispute request', example: 1 })

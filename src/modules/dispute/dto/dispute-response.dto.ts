@@ -39,7 +39,7 @@ export class DisputeAuditLogResponseDto {
   demanded_amount?: number;
 
   @ApiPropertyOptional({ example: 350.0 })
-  approved_amount?: number;
+  resolved_amount?: number;
 
   @ApiPropertyOptional({ example: 'Toll receipt verified.' })
   remarks?: string;
@@ -68,7 +68,7 @@ export class DisputeResponseDto {
   demanded_amount: number;
 
   @ApiPropertyOptional({ example: 350.0 })
-  approved_amount?: number;
+  resolved_amount?: number;
 
   @ApiPropertyOptional({ example: 'Toll paid at expressway.' })
   description?: string;

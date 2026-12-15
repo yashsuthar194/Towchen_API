@@ -203,7 +203,7 @@ describe('DisputeService', () => {
         vendor_id: 10,
         dispute_type: DisputeType.TollDispute,
         demanded_amount: 500.0,
-        approved_amount: 500.0,
+        resolved_amount: 500.0,
         status: DisputeStatus.PendingResolution,
         current_step: DisputeStep.Resolution,
       });
@@ -239,7 +239,7 @@ describe('DisputeService', () => {
         status: DisputeStatus.PendingResolution,
         current_step: DisputeStep.Resolution,
         demanded_amount: 500.0,
-        approved_amount: 500.0,
+        resolved_amount: 500.0,
       });
 
       prisma.dispute_request.update.mockResolvedValue({
@@ -250,7 +250,7 @@ describe('DisputeService', () => {
 
       const result = await service.resolve(
         1,
-        { approved_amount: 500.0, remarks: 'Valid toll receipt' },
+        { resolved_amount: 500.0, remarks: 'Valid toll receipt' },
         resolverAdmin,
       );
       expect(result.status).toBe(DisputeStatus.PendingVerification);
@@ -268,7 +268,7 @@ describe('DisputeService', () => {
   });
 
   describe('Step 3: verify (with price adjustment)', () => {
-    it('should allow admin to edit approved_amount and advance to PendingFinalization', async () => {
+    it('should allow admin to edit resolved_amount and advance to PendingFinalization', async () => {
       prisma.admin.findUnique.mockResolvedValue({
         id: 202,
         is_deleted: false,
@@ -281,7 +281,7 @@ describe('DisputeService', () => {
         status: DisputeStatus.PendingVerification,
         current_step: DisputeStep.Verification,
         demanded_amount: 500.0,
-        approved_amount: 500.0,
+        resolved_amount: 500.0,
       });
 
       // No prior resolution by verifier 202
@@ -291,7 +291,7 @@ describe('DisputeService', () => {
         id: 1,
         status: DisputeStatus.PendingFinalization,
         current_step: DisputeStep.Finalization,
-        approved_amount: 350.0,
+        resolved_amount: 350.0,
       });
 
       const result = await service.verify(
@@ -300,7 +300,7 @@ describe('DisputeService', () => {
         verifierAdmin,
       );
 
-      expect(result.approved_amount).toBe(350.0);
+      expect(result.resolved_amount).toBe(350.0);
       expect(prisma.dispute_audit_log.create).toHaveBeenCalledWith(
         expect.objectContaining({
           data: expect.objectContaining({
@@ -308,7 +308,7 @@ describe('DisputeService', () => {
             step: DisputeStep.Verification,
             previous_status: DisputeStatus.PendingVerification,
             new_status: DisputeStatus.PendingFinalization,
-            approved_amount: 500.0,
+            resolved_amount: 500.0,
           }),
         }),
       );
@@ -356,7 +356,7 @@ describe('DisputeService', () => {
         status: DisputeStatus.PendingFinalization,
         current_step: DisputeStep.Finalization,
         demanded_amount: 500.0,
-        approved_amount: 350.0,
+        resolved_amount: 350.0,
       });
 
       // No prior verification by finalizer 203
