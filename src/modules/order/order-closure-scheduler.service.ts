@@ -64,7 +64,7 @@ export class OrderClosureSchedulerService {
           select: {
             id: true,
             status: true,
-            demanded_amount: true,
+            claimed_amount: true,
             resolved_amount: true,
             finalized_at: true,
             terminated_at: true,
@@ -143,7 +143,7 @@ export class OrderClosureSchedulerService {
           .reduce((sum, d) => sum + (d.resolved_amount ?? 0), 0);
 
         const totalDemandedDisputes = order.disputes.reduce(
-          (sum, d) => sum + (d.demanded_amount ?? 0),
+          (sum, d) => sum + (d.claimed_amount ?? 0),
           0,
         );
 

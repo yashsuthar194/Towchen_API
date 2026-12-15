@@ -82,7 +82,7 @@ describe('OrderClosureSchedulerService', () => {
           {
             id: 10,
             status: DisputeStatus.PendingVerification, // Active dispute!
-            demanded_amount: 500,
+            claimed_amount: 500,
             resolved_amount: 500,
             finalized_at: null,
             terminated_at: null,
@@ -132,7 +132,7 @@ describe('OrderClosureSchedulerService', () => {
           {
             id: 10,
             status: DisputeStatus.PermissionGranted,
-            demanded_amount: 500,
+            claimed_amount: 500,
             resolved_amount: 350,
             finalized_at: resolvedAt,
             terminated_at: null,
@@ -200,7 +200,7 @@ describe('OrderClosureSchedulerService', () => {
           {
             id: 15,
             status: DisputeStatus.PermissionGranted,
-            demanded_amount: 600,
+            claimed_amount: 600,
             resolved_amount: 400,
             finalized_at: resolvedAt,
             terminated_at: null,

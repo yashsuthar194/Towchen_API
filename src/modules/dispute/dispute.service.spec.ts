@@ -101,7 +101,7 @@ describe('DisputeService', () => {
     const validDto = {
       order_id: 100,
       dispute_type: DisputeType.TollDispute,
-      demanded_amount: 500.0,
+      claimed_amount: 500.0,
       description: 'Expressway toll charge',
       proof_urls: ['https://s3.amazonaws.com/receipt.jpg'],
     };
@@ -202,7 +202,7 @@ describe('DisputeService', () => {
         order_id: 100,
         vendor_id: 10,
         dispute_type: DisputeType.TollDispute,
-        demanded_amount: 500.0,
+        claimed_amount: 500.0,
         resolved_amount: 500.0,
         status: DisputeStatus.PendingResolution,
         current_step: DisputeStep.Resolution,
@@ -218,7 +218,7 @@ describe('DisputeService', () => {
             dispute_request_id: 42,
             step: DisputeStep.Resolution,
             action: DisputeAction.Submit,
-            demanded_amount: 500.0,
+            claimed_amount: 500.0,
           }),
         }),
       );
@@ -238,7 +238,7 @@ describe('DisputeService', () => {
         formated_id: 'DSP0000001',
         status: DisputeStatus.PendingResolution,
         current_step: DisputeStep.Resolution,
-        demanded_amount: 500.0,
+        claimed_amount: 500.0,
         resolved_amount: 500.0,
       });
 
@@ -280,7 +280,7 @@ describe('DisputeService', () => {
         formated_id: 'DSP0000001',
         status: DisputeStatus.PendingVerification,
         current_step: DisputeStep.Verification,
-        demanded_amount: 500.0,
+        claimed_amount: 500.0,
         resolved_amount: 500.0,
       });
 
@@ -355,7 +355,7 @@ describe('DisputeService', () => {
         order_id: 100,
         status: DisputeStatus.PendingFinalization,
         current_step: DisputeStep.Finalization,
-        demanded_amount: 500.0,
+        claimed_amount: 500.0,
         resolved_amount: 350.0,
       });
 

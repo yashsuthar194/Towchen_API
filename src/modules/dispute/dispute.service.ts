@@ -202,7 +202,7 @@ export class DisputeService {
           order_id: order.id,
           vendor_id: vendorId,
           dispute_type: dto.dispute_type,
-          demanded_amount: dto.demanded_amount,
+          claimed_amount: dto.claimed_amount,
           resolved_amount: null, // null until Resolver sets it at Step 2
           description: dto.description?.trim() || null,
           proof_urls: proofUrls,
@@ -223,7 +223,7 @@ export class DisputeService {
           performed_by_id: caller.id,
           performed_by_role: caller.type,
           actor_dispute_role: null,
-          demanded_amount: dto.demanded_amount,
+          claimed_amount: dto.claimed_amount,
           resolved_amount: null,
           remarks: dto.description?.trim() || 'Dispute submitted by vendor.',
           metadata: {
@@ -236,7 +236,7 @@ export class DisputeService {
       });
 
       this.logger.log(
-        `Dispute #${createdDispute.id} (${createdDispute.formated_id}) created for Order #${order.id} by Vendor #${vendorId}. Type: ${dto.dispute_type}, Demanded: ₹${dto.demanded_amount}. CMS Auto-Creation is now paused.`,
+        `Dispute #${createdDispute.id} (${createdDispute.formated_id}) created for Order #${order.id} by Vendor #${vendorId}. Type: ${dto.dispute_type}, Demanded: ₹${dto.claimed_amount}. CMS Auto-Creation is now paused.`,
       );
 
       await this.orderActivityService?.logActivitySafe(
@@ -250,7 +250,7 @@ export class DisputeService {
           metadata: {
             dispute_id: createdDispute.id,
             dispute_type: dto.dispute_type,
-            demanded_amount: dto.demanded_amount,
+            claimed_amount: dto.claimed_amount,
           },
         },
         tx,
@@ -287,9 +287,9 @@ export class DisputeService {
     }
 
     const resolvedAmount = Number(dto.resolved_amount);
-    if (resolvedAmount < 0 || resolvedAmount > dispute.demanded_amount) {
+    if (resolvedAmount < 0 || resolvedAmount > dispute.claimed_amount) {
       throw new BadRequestException(
-        `Resolved amount (₹${resolvedAmount}) must be between ₹0 and claimed amount (₹${dispute.demanded_amount}).`,
+        `Resolved amount (₹${resolvedAmount}) must be between ₹0 and claimed amount (₹${dispute.claimed_amount}).`,
       );
     }
 
@@ -313,11 +313,11 @@ export class DisputeService {
           performed_by_id: caller.id,
           performed_by_role: caller.type,
           actor_dispute_role: DisputeRole.Resolver,
-          demanded_amount: dispute.demanded_amount,
+          claimed_amount: dispute.claimed_amount,
           resolved_amount: resolvedAmount,
           remarks:
             dto.remarks?.trim() ||
-            `Dispute evaluated by Resolver. Resolved amount set to ₹${resolvedAmount} (claimed: ₹${dispute.demanded_amount}).`,
+            `Dispute evaluated by Resolver. Resolved amount set to ₹${resolvedAmount} (claimed: ₹${dispute.claimed_amount}).`,
         },
       });
 
@@ -395,7 +395,7 @@ export class DisputeService {
           performed_by_id: caller.id,
           performed_by_role: caller.type,
           actor_dispute_role: DisputeRole.Verifier,
-          demanded_amount: dispute.demanded_amount,
+          claimed_amount: dispute.claimed_amount,
           resolved_amount: dispute.resolved_amount,
           remarks:
             dto.remarks?.trim() ||
@@ -470,7 +470,7 @@ export class DisputeService {
           performed_by_id: caller.id,
           performed_by_role: caller.type,
           actor_dispute_role: DisputeRole.Verifier,
-          demanded_amount: dispute.demanded_amount,
+          claimed_amount: dispute.claimed_amount,
           resolved_amount: dispute.resolved_amount,
           remarks: dto.remarks.trim(),
         },
@@ -551,7 +551,7 @@ export class DisputeService {
           performed_by_id: caller.id,
           performed_by_role: caller.type,
           actor_dispute_role: DisputeRole.Finalizer,
-          demanded_amount: dispute.demanded_amount,
+          claimed_amount: dispute.claimed_amount,
           resolved_amount: dispute.resolved_amount,
           remarks:
             dto.remarks?.trim() ||
@@ -639,7 +639,7 @@ export class DisputeService {
           performed_by_id: caller.id,
           performed_by_role: caller.type,
           actor_dispute_role: requiredRole,
-          demanded_amount: dispute.demanded_amount,
+          claimed_amount: dispute.claimed_amount,
           resolved_amount: dispute.resolved_amount,
           remarks: dto.remarks.trim(),
         },
