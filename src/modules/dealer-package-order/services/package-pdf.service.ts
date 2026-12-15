@@ -382,6 +382,23 @@ export class PackagePdfService {
 
         y += 122;
 
+        // --- PRICING & TAX SUMMARY ---
+        const baseAmount = Number(data.amount || 0);
+        const gstRate = 18;
+        const taxAmount = Math.round(((baseAmount * gstRate) / 100) * 100) / 100;
+        const finalAmount = baseAmount + taxAmount;
+
+        doc.rect(margin, y, contentWidth, 42).fill('#F8FAFC');
+        doc.rect(margin, y, contentWidth, 42).strokeColor('#E2E8F0').lineWidth(0.75).stroke();
+
+        const priceColWidth = (contentWidth - 20) / 3;
+        drawField('Package Plan Amount', `INR ${baseAmount.toFixed(2)}`, margin + 10, y + 6, priceColWidth);
+        drawField(`Tax (GST @ ${gstRate}%)`, `INR ${taxAmount.toFixed(2)}`, margin + 10 + priceColWidth, y + 6, priceColWidth);
+        doc.fontSize(6.5).font('Helvetica-Bold').fillColor('#64748B').text('FINAL AMOUNT', margin + 10 + priceColWidth * 2, y + 6, { width: priceColWidth });
+        doc.fontSize(9.5).font('Helvetica-Bold').fillColor('#059669').text(`INR ${finalAmount.toFixed(2)}`, margin + 10 + priceColWidth * 2, y + 16, { width: priceColWidth });
+
+        y += 52;
+
         // --- TERMS & HELPLINE NOTICE ---
         doc.rect(margin, y, contentWidth, 54).fill('#FEFCE8');
         doc.rect(margin, y, contentWidth, 54).strokeColor('#FEF08A').lineWidth(0.75).stroke();
