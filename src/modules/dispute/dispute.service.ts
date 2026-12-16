@@ -202,8 +202,8 @@ export class DisputeService {
           order_id: order.id,
           vendor_id: vendorId,
           dispute_type: dto.dispute_type,
-          demanded_amount: dto.demanded_amount,
-          approved_amount: dto.demanded_amount, // initially mirrors demanded amount until Verifier edits
+          claimed_amount: dto.claimed_amount,
+          resolved_amount: null, // null until Resolver sets it at Step 2
           description: dto.description?.trim() || null,
           proof_urls: proofUrls,
           status: DisputeStatus.PendingResolution,
@@ -223,8 +223,8 @@ export class DisputeService {
           performed_by_id: caller.id,
           performed_by_role: caller.type,
           actor_dispute_role: null,
-          demanded_amount: dto.demanded_amount,
-          approved_amount: dto.demanded_amount,
+          claimed_amount: dto.claimed_amount,
+          resolved_amount: null,
           remarks: dto.description?.trim() || 'Dispute submitted by vendor.',
           metadata: {
             order_id: order.id,
@@ -236,7 +236,7 @@ export class DisputeService {
       });
 
       this.logger.log(
-        `Dispute #${createdDispute.id} (${createdDispute.formated_id}) created for Order #${order.id} by Vendor #${vendorId}. Type: ${dto.dispute_type}, Demanded: ₹${dto.demanded_amount}. CMS Auto-Creation is now paused.`,
+        `Dispute #${createdDispute.id} (${createdDispute.formated_id}) created for Order #${order.id} by Vendor #${vendorId}. Type: ${dto.dispute_type}, Demanded: ₹${dto.claimed_amount}. CMS Auto-Creation is now paused.`,
       );
 
       await this.orderActivityService?.logActivitySafe(
@@ -250,7 +250,7 @@ export class DisputeService {
           metadata: {
             dispute_id: createdDispute.id,
             dispute_type: dto.dispute_type,
-            demanded_amount: dto.demanded_amount,
+            claimed_amount: dto.claimed_amount,
           },
         },
         tx,
@@ -286,10 +286,10 @@ export class DisputeService {
       );
     }
 
-    const approvedAmount = Number(dto.approved_amount);
-    if (approvedAmount < 0 || approvedAmount > dispute.demanded_amount) {
+    const resolvedAmount = Number(dto.resolved_amount);
+    if (resolvedAmount < 0 || resolvedAmount > dispute.claimed_amount) {
       throw new BadRequestException(
-        `Approved amount (₹${approvedAmount}) must be between ₹0 and claimed amount (₹${dispute.demanded_amount}).`,
+        `Resolved amount (₹${resolvedAmount}) must be between ₹0 and claimed amount (₹${dispute.claimed_amount}).`,
       );
     }
 
@@ -299,7 +299,7 @@ export class DisputeService {
         data: {
           status: DisputeStatus.PendingVerification,
           current_step: DisputeStep.Verification,
-          approved_amount: approvedAmount,
+          resolved_amount: resolvedAmount,
         },
       });
 
@@ -313,16 +313,16 @@ export class DisputeService {
           performed_by_id: caller.id,
           performed_by_role: caller.type,
           actor_dispute_role: DisputeRole.Resolver,
-          demanded_amount: dispute.demanded_amount,
-          approved_amount: approvedAmount,
+          claimed_amount: dispute.claimed_amount,
+          resolved_amount: resolvedAmount,
           remarks:
             dto.remarks?.trim() ||
-            `Dispute evaluated by Resolver. Approved amount set to ₹${approvedAmount} (claimed: ₹${dispute.demanded_amount}).`,
+            `Dispute evaluated by Resolver. Resolved amount set to ₹${resolvedAmount} (claimed: ₹${dispute.claimed_amount}).`,
         },
       });
 
       this.logger.log(
-        `Dispute #${id} (${dispute.formated_id}) resolved at Step 2 by Admin #${caller.id}. Approved Amount: ₹${approvedAmount}.`,
+        `Dispute #${id} (${dispute.formated_id}) resolved at Step 2 by Admin #${caller.id}. Resolved Amount: ₹${resolvedAmount}.`,
       );
       return updated;
     });
@@ -395,16 +395,16 @@ export class DisputeService {
           performed_by_id: caller.id,
           performed_by_role: caller.type,
           actor_dispute_role: DisputeRole.Verifier,
-          demanded_amount: dispute.demanded_amount,
-          approved_amount: dispute.approved_amount,
+          claimed_amount: dispute.claimed_amount,
+          resolved_amount: dispute.resolved_amount,
           remarks:
             dto.remarks?.trim() ||
-            `Dispute verified at Step 3. Approved amount ₹${dispute.approved_amount ?? 0} cleared for finalization.`,
+            `Dispute verified at Step 3. Resolved amount ₹${dispute.resolved_amount ?? 0} cleared for finalization.`,
         },
       });
 
       this.logger.log(
-        `Dispute #${id} (${dispute.formated_id}) verified at Step 3 by Admin #${caller.id}. Approved Amount: ₹${dispute.approved_amount}.`,
+        `Dispute #${id} (${dispute.formated_id}) verified at Step 3 by Admin #${caller.id}. Resolved Amount: ₹${dispute.resolved_amount}.`,
       );
       return updated;
     });
@@ -470,8 +470,8 @@ export class DisputeService {
           performed_by_id: caller.id,
           performed_by_role: caller.type,
           actor_dispute_role: DisputeRole.Verifier,
-          demanded_amount: dispute.demanded_amount,
-          approved_amount: dispute.approved_amount,
+          claimed_amount: dispute.claimed_amount,
+          resolved_amount: dispute.resolved_amount,
           remarks: dto.remarks.trim(),
         },
       });
@@ -528,7 +528,7 @@ export class DisputeService {
 
     return this.prisma.$transaction(async (tx) => {
       const now = new Date();
-      const isZeroRejection = (dispute.approved_amount ?? 0) === 0;
+      const isZeroRejection = (dispute.resolved_amount ?? 0) === 0;
       const targetStatus = isZeroRejection
         ? DisputeStatus.Terminated
         : DisputeStatus.PermissionGranted;
@@ -551,8 +551,8 @@ export class DisputeService {
           performed_by_id: caller.id,
           performed_by_role: caller.type,
           actor_dispute_role: DisputeRole.Finalizer,
-          demanded_amount: dispute.demanded_amount,
-          approved_amount: dispute.approved_amount,
+          claimed_amount: dispute.claimed_amount,
+          resolved_amount: dispute.resolved_amount,
           remarks:
             dto.remarks?.trim() ||
             (isZeroRejection
@@ -562,19 +562,19 @@ export class DisputeService {
       });
 
       this.logger.log(
-        `Dispute #${id} (${dispute.formated_id}) finalized at Step 4 by Admin #${caller.id}. Status: ${targetStatus}, Approved Amount: ₹${dispute.approved_amount}. 24-hour countdown for Order #${dispute.order_id} closure begins now.`,
+        `Dispute #${id} (${dispute.formated_id}) finalized at Step 4 by Admin #${caller.id}. Status: ${targetStatus}, Resolved Amount: ₹${dispute.resolved_amount}. 24-hour countdown for Order #${dispute.order_id} closure begins now.`,
       );
       await this.orderActivityService?.logActivitySafe(
         {
           orderId: dispute.order_id,
           activityType: OrderActivityType.DisputeUpdated,
-          title: `Dispute Finalized (${dispute.formated_id}): Approved ₹${dispute.approved_amount}`,
+          title: `Dispute Finalized (${dispute.formated_id}): Resolved ₹${dispute.resolved_amount}`,
           remarks: dto.remarks?.trim() || null,
           actorId: caller.id,
           actorRole: caller.type,
           metadata: {
             dispute_id: id,
-            approved_amount: dispute.approved_amount,
+            resolved_amount: dispute.resolved_amount,
             status: targetStatus,
           },
         },
@@ -639,8 +639,8 @@ export class DisputeService {
           performed_by_id: caller.id,
           performed_by_role: caller.type,
           actor_dispute_role: requiredRole,
-          demanded_amount: dispute.demanded_amount,
-          approved_amount: dispute.approved_amount,
+          claimed_amount: dispute.claimed_amount,
+          resolved_amount: dispute.resolved_amount,
           remarks: dto.remarks.trim(),
         },
       });
@@ -765,16 +765,53 @@ export class DisputeService {
   async getAuditLogs(id: number) {
     const dispute = await this.prisma.dispute_request.findUnique({
       where: { id },
-      select: { id: true },
+      select: { id: true, dispute_type: true, description: true },
     });
 
     if (!dispute) {
       throw new NotFoundException(`Dispute #${id} was not found.`);
     }
 
-    return this.prisma.dispute_audit_log.findMany({
+    const logs = await this.prisma.dispute_audit_log.findMany({
       where: { dispute_request_id: id },
       orderBy: { created_at: 'asc' },
     });
+
+    const adminIds = [
+      ...new Set(
+        logs
+          .filter((log) => log.performed_by_role !== 'Vendor')
+          .map((log) => log.performed_by_id),
+      ),
+    ];
+
+    const admins =
+      adminIds.length > 0
+        ? await this.prisma.admin.findMany({
+            where: { id: { in: adminIds } },
+            select: { id: true, name: true },
+          })
+        : [];
+    const adminNameMap = new Map(admins.map((a) => [a.id, a.name]));
+
+    const actionHeadings: Record<string, string> = {
+      [DisputeAction.Submit]: 'Dispute Submitted',
+      [DisputeAction.Resolve]: 'Dispute Resolved',
+      [DisputeAction.Verify]: 'Dispute Verified',
+      [DisputeAction.Finalize]: 'Dispute Finalized',
+      [DisputeAction.Reject]: 'Dispute Rejected',
+      [DisputeAction.SendBack]: 'Returned to Resolver',
+    };
+
+    return logs.map((log) => ({
+      ...log,
+      dispute_type: dispute.dispute_type,
+      heading: actionHeadings[log.action] ?? log.action,
+      performed_by_name:
+        log.performed_by_role !== 'Vendor'
+          ? (adminNameMap.get(log.performed_by_id) ?? null)
+          : null,
+      description: dispute.description ?? null,
+    }));
   }
 }

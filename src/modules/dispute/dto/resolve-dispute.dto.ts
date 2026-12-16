@@ -16,7 +16,7 @@ export class ResolveDisputeDto {
   @Type(() => Number)
   @IsNumber()
   @Min(0)
-  approved_amount: number;
+  resolved_amount: number;
 
   @ApiPropertyOptional({
     description: 'Resolver notes explaining approval, partial deduction, or rejection',

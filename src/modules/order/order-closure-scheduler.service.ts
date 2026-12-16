@@ -64,8 +64,8 @@ export class OrderClosureSchedulerService {
           select: {
             id: true,
             status: true,
-            demanded_amount: true,
-            approved_amount: true,
+            claimed_amount: true,
+            resolved_amount: true,
             finalized_at: true,
             terminated_at: true,
             updated_at: true,
@@ -140,10 +140,10 @@ export class OrderClosureSchedulerService {
         // 5. 24 hours have elapsed! Generate CMS OrderClosure request atomically
         const totalApprovedDisputes = order.disputes
           .filter((d) => d.status === DisputeStatus.PermissionGranted)
-          .reduce((sum, d) => sum + (d.approved_amount ?? 0), 0);
+          .reduce((sum, d) => sum + (d.resolved_amount ?? 0), 0);
 
         const totalDemandedDisputes = order.disputes.reduce(
-          (sum, d) => sum + (d.demanded_amount ?? 0),
+          (sum, d) => sum + (d.claimed_amount ?? 0),
           0,
         );
 

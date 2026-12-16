@@ -36,10 +36,10 @@ export class DisputeAuditLogResponseDto {
   actor_dispute_role?: DisputeRole;
 
   @ApiPropertyOptional({ example: 500.0 })
-  demanded_amount?: number;
+  claimed_amount?: number;
 
   @ApiPropertyOptional({ example: 350.0 })
-  approved_amount?: number;
+  resolved_amount?: number;
 
   @ApiPropertyOptional({ example: 'Toll receipt verified.' })
   remarks?: string;
@@ -65,10 +65,10 @@ export class DisputeResponseDto {
   dispute_type: DisputeType;
 
   @ApiProperty({ example: 500.0 })
-  demanded_amount: number;
+  claimed_amount: number;
 
   @ApiPropertyOptional({ example: 350.0 })
-  approved_amount?: number;
+  resolved_amount?: number;
 
   @ApiPropertyOptional({ example: 'Toll paid at expressway.' })
   description?: string;

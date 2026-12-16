@@ -1832,8 +1832,8 @@ model dispute_request {
   order_id        Int
   vendor_id       Int
   dispute_type    DisputeType
-  demanded_amount Float
-  approved_amount Float?
+  claimed_amount  Float
+  resolved_amount Float?
   description     String?       @db.Text
   proof_urls      String[]      @default([])
   status          DisputeStatus @default(PendingResolution)
@@ -1865,8 +1865,8 @@ model dispute_audit_log {
   performed_by_id    Int
   performed_by_role  String        @db.VarChar(50)
   actor_dispute_role DisputeRole?
-  demanded_amount    Float?
-  approved_amount    Float?
+  claimed_amount     Float?
+  resolved_amount    Float?
   remarks            String?       @db.Text
   metadata           Json?
   created_at         DateTime      @default(now())

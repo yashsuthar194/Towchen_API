@@ -38,7 +38,7 @@ export class CreateDisputeDto {
   @Type(() => Number)
   @IsNumber()
   @Min(0.01)
-  demanded_amount: number;
+  claimed_amount: number;
 
   @ApiPropertyOptional({
     description: 'Detailed explanation or remarks from the vendor',
