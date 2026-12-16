@@ -3,6 +3,8 @@ import {
   Get,
   Post,
   Body,
+  Param,
+  ParseIntPipe,
   UseGuards,
   HttpCode,
   HttpStatus,
@@ -15,6 +17,7 @@ import {
   PaginatedOrderListResponseDto,
   OrderListItemDto,
 } from './dto/order-list-response.dto';
+import { OrderDetailDto } from './dto/order-detail.dto';
 import { JwtAuthGuard } from 'src/services/jwt/guards/jwt-auth.guard';
 import { VendorGuard } from 'src/services/jwt/guards/vendor.guard';
 import { CallerService } from 'src/services/jwt/caller.service';
@@ -88,19 +91,22 @@ export class VendorOrderController {
   }
 
   /**
-   * POST /vendor/order
-   * Alias for POST /vendor/order/list for RESTful compatibility.
+   * GET /vendor/order/:id
+   * Returns full order details scoped strictly to the authenticated vendor.
    */
-  @Post()
-  @HttpCode(HttpStatus.OK)
+  @Get(':id')
   @ApiOperation({
-    summary: 'Alias: Get paginated list of vendor orders with filters (Vendor only)',
+    summary: 'Get vendor order details by ID (Vendor only)',
+    description:
+      'Returns full details for a single order belonging to the authenticated vendor.',
   })
-  @ApiResponseDto(PaginatedOrderListResponseDto, false, 200)
-  async getOrderListAlias(
+  @ApiResponseDto(OrderDetailDto, false, 200)
+  async getOrderById(
     @Req() req: any,
-    @Body() filterDto: VendorOrderFilterDto,
-  ): Promise<ResponseDto<PaginatedOrderListResponseDto>> {
-    return this.getOrderList(req, filterDto);
+    @Param('id', ParseIntPipe) id: number,
+  ): Promise<ResponseDto<OrderDetailDto>> {
+    const vendorId = req.user?.id || this._callerService.getUserId();
+    const order = await this._orderService.getVendorOrderByIdAsync(vendorId, id);
+    return ResponseDto.retrieved('Vendor order details retrieved successfully', order);
   }
 }

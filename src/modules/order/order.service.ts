@@ -1502,6 +1502,33 @@ export class OrderService {
    * Returns list of scheduled orders assigned to a specific vendor's fleet,
    * sorted ascending by scheduled execution time.
    */
+  /**
+   * Returns full order details for a single order scoped to the authenticated vendor.
+   */
+  async getVendorOrderByIdAsync(vendorId: number, id: number): Promise<OrderDetailDto> {
+    const order = await this._prisma.order.findFirst({
+      where: { id, vendor_id: vendorId },
+      include: {
+        locations: true,
+        customer: true,
+        customer_vehicle: true,
+        driver: true,
+        vehicle: true,
+        vendor: true,
+        service: true,
+        sub_service: true,
+        pickup_evcrf: true,
+        dropoff_evcrf: true,
+      },
+    });
+
+    if (!order) {
+      throw new NotFoundException(`Order with ID ${id} not found for this vendor`);
+    }
+
+    return order as unknown as OrderDetailDto;
+  }
+
   async getVendorScheduledOrdersAsync(vendorId: number): Promise<OrderListItemDto[]> {
     const orders = await this._prisma.order.findMany({
       where: {
