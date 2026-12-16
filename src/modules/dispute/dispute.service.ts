@@ -754,7 +754,53 @@ export class DisputeService {
       throw new NotFoundException(`Dispute #${id} was not found.`);
     }
 
-    return dispute;
+    const getLatestRemark = (action: DisputeAction): string | null => {
+      const match = [...dispute.audit_logs]
+        .reverse()
+        .find((log) => log.action === action);
+      return match?.remarks ?? null;
+    };
+
+    const getNextAction = (status: DisputeStatus): string | null => {
+      switch (status) {
+        case DisputeStatus.PendingResolution:
+        case DisputeStatus.ReturnedToResolver:
+          return 'Resolve';
+        case DisputeStatus.PendingVerification:
+          return 'Verify';
+        case DisputeStatus.PendingFinalization:
+          return 'Finalize';
+        default:
+          return null;
+      }
+    };
+
+    const latestAdminLog = [...dispute.audit_logs]
+      .reverse()
+      .find(
+        (log) =>
+          log.performed_by_role === Role.Admin ||
+          log.performed_by_role === Role.SuperAdmin,
+      );
+
+    let lastActionedAdminName: string | null = null;
+    if (latestAdminLog) {
+      const admin = await this.prisma.admin.findUnique({
+        where: { id: latestAdminLog.performed_by_id },
+        select: { name: true },
+      });
+      lastActionedAdminName = admin?.name ?? null;
+    }
+
+    return {
+      ...dispute,
+      resolved_amount: dispute.resolved_amount ?? null,
+      resolver_remarks: getLatestRemark(DisputeAction.Resolve),
+      verifier_remarks: getLatestRemark(DisputeAction.Verify),
+      finalizer_remarks: getLatestRemark(DisputeAction.Finalize),
+      action: getNextAction(dispute.status),
+      last_actioned_admin_name: lastActionedAdminName,
+    };
   }
 
   async findByVendor(vendorId: number, query: DisputeQueryDto) {
