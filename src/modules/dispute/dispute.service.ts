@@ -802,28 +802,31 @@ export class DisputeService {
       return match?.remarks ?? null;
     };
 
-    const getNextAction = (status: DisputeStatus): string | null => {
-      switch (status) {
-        case DisputeStatus.PendingResolution:
-        case DisputeStatus.ReturnedToResolver:
-          return 'Resolve';
-        case DisputeStatus.PendingVerification:
-          return 'Verify';
-        case DisputeStatus.PendingFinalization:
-          return 'Finalize';
-        default:
-          return null;
-      }
-    };
-
     return {
       ...dispute,
       resolved_amount: dispute.resolved_amount ?? null,
       resolver_remarks: getLatestRemark(DisputeAction.Resolve),
       verifier_remarks: getLatestRemark(DisputeAction.Verify),
       finalizer_remarks: getLatestRemark(DisputeAction.Finalize),
-      action: getNextAction(dispute.status),
+      action: this.getNextAction(dispute.status),
     };
+  }
+
+  /**
+   * Returns the next forward action for a given dispute status.
+   */
+  private getNextAction(status: DisputeStatus): DisputeAction | null {
+    switch (status) {
+      case DisputeStatus.PendingResolution:
+      case DisputeStatus.ReturnedToResolver:
+        return DisputeAction.Resolve;
+      case DisputeStatus.PendingVerification:
+        return DisputeAction.Verify;
+      case DisputeStatus.PendingFinalization:
+        return DisputeAction.Finalize;
+      default:
+        return null;
+    }
   }
 
   async findByVendor(vendorId: number, query: DisputeQueryDto) {

@@ -448,4 +448,44 @@ describe('DisputeService', () => {
       );
     });
   });
+
+  describe('findById', () => {
+    it.each([
+      [DisputeStatus.PendingResolution, DisputeAction.Resolve],
+      [DisputeStatus.ReturnedToResolver, DisputeAction.Resolve],
+      [DisputeStatus.PendingVerification, DisputeAction.Verify],
+      [DisputeStatus.PendingFinalization, DisputeAction.Finalize],
+      [DisputeStatus.PermissionGranted, null],
+      [DisputeStatus.Terminated, null],
+    ])(
+      'should return action %s for status %s at top-level data',
+      async (status, expectedAction) => {
+        prisma.dispute_request.findUnique.mockResolvedValue({
+          id: 5,
+          formated_id: 'DSP0000005',
+          status,
+          resolved_amount: 400,
+          audit_logs: [
+            { action: DisputeAction.Submit, remarks: 'Submitted' },
+            { action: DisputeAction.Resolve, remarks: 'Resolve Dispute' },
+            { action: DisputeAction.Verify, remarks: 'Verification Done' },
+            { action: DisputeAction.Finalize, remarks: 'Finalize Done' },
+          ],
+        });
+
+        const result = await service.findById(5);
+
+        expect(result.action).toBe(expectedAction);
+        expect(result.resolver_remarks).toBe('Resolve Dispute');
+        expect(result.verifier_remarks).toBe('Verification Done');
+        expect(result.finalizer_remarks).toBe('Finalize Done');
+      },
+    );
+
+    it('should throw NotFoundException when dispute does not exist', async () => {
+      prisma.dispute_request.findUnique.mockResolvedValue(null);
+
+      await expect(service.findById(999)).rejects.toThrow(NotFoundException);
+    });
+  });
 });

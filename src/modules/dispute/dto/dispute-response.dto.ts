@@ -105,6 +105,36 @@ export class DisputeResponseDto {
   audit_logs?: DisputeAuditLogResponseDto[];
 
   @ApiPropertyOptional({
+    nullable: true,
+    description: 'Latest remarks recorded by the Resolver',
+    example: 'Resolve Dispute',
+  })
+  resolver_remarks?: string | null;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    description: 'Latest remarks recorded by the Verifier',
+    example: 'Verification Done',
+  })
+  verifier_remarks?: string | null;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    description: 'Latest remarks recorded by the Finalizer',
+    example: 'Finalize Done',
+  })
+  finalizer_remarks?: string | null;
+
+  @ApiPropertyOptional({
+    enum: DisputeAction,
+    nullable: true,
+    description:
+      'Next forward action for the current step (Resolve, Verify, Finalize, or null if terminal)',
+    example: DisputeAction.Resolve,
+  })
+  action?: DisputeAction | null;
+
+  @ApiPropertyOptional({
     example: { id: 42, formated_id: 'ORD0000042', status: 'Completed' },
   })
   order?: {
