@@ -775,23 +775,6 @@ export class DisputeService {
       }
     };
 
-    const latestAdminLog = [...dispute.audit_logs]
-      .reverse()
-      .find(
-        (log) =>
-          log.performed_by_role === Role.Admin ||
-          log.performed_by_role === Role.SuperAdmin,
-      );
-
-    let lastActionedAdminName: string | null = null;
-    if (latestAdminLog) {
-      const admin = await this.prisma.admin.findUnique({
-        where: { id: latestAdminLog.performed_by_id },
-        select: { name: true },
-      });
-      lastActionedAdminName = admin?.name ?? null;
-    }
-
     return {
       ...dispute,
       resolved_amount: dispute.resolved_amount ?? null,
@@ -799,7 +782,6 @@ export class DisputeService {
       verifier_remarks: getLatestRemark(DisputeAction.Verify),
       finalizer_remarks: getLatestRemark(DisputeAction.Finalize),
       action: getNextAction(dispute.status),
-      last_actioned_admin_name: lastActionedAdminName,
     };
   }
 
