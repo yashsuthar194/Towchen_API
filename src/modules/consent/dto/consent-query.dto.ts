@@ -1,12 +1,23 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
-import { IsEnum, IsInt, IsNotEmpty, IsOptional, Max, Min } from 'class-validator';
+import { ApiPropertyOptional } from '@nestjs/swagger';
+import { Transform, Type } from 'class-transformer';
+import { IsEnum, IsInt, IsOptional, IsString, Max, Min } from 'class-validator';
 import {
   ConsentEntityType,
   ConsentStatus,
   ConsentStep,
   ConsentType,
+  Role,
 } from '@prisma/client';
+import {
+  emptyToNumber,
+  emptyToUndefined,
+} from 'src/core/utils/dto-transform.util';
+
+export enum ConsentDateFilterField {
+  CREATED_AT = 'created_at',
+  FINALIZED_AT = 'finalized_at',
+  TERMINATED_AT = 'terminated_at',
+}
 
 export class ConsentQueryDto {
   @ApiPropertyOptional({
@@ -15,22 +26,22 @@ export class ConsentQueryDto {
     example: 1,
   })
   @IsOptional()
-  @Type(() => Number)
+  @Transform(emptyToNumber)
   @IsInt()
   @Min(1)
   page?: number = 1;
 
   @ApiPropertyOptional({
-    description: 'Number of records per page (max 100)',
-    default: 10,
-    example: 10,
+    description: 'Number of records per page (default 30, max 100)',
+    default: 30,
+    example: 30,
   })
   @IsOptional()
-  @Type(() => Number)
+  @Transform(emptyToNumber)
   @IsInt()
   @Min(1)
   @Max(100)
-  limit?: number = 10;
+  limit?: number = 30;
 
   @ApiPropertyOptional({
     enum: ConsentStatus,
@@ -38,6 +49,7 @@ export class ConsentQueryDto {
     example: ConsentStatus.PendingApproval,
   })
   @IsOptional()
+  @Transform(emptyToUndefined)
   @IsEnum(ConsentStatus)
   status?: ConsentStatus;
 
@@ -47,6 +59,7 @@ export class ConsentQueryDto {
     example: ConsentStep.Approval,
   })
   @IsOptional()
+  @Transform(emptyToUndefined)
   @IsEnum(ConsentStep)
   current_step?: ConsentStep;
 
@@ -56,6 +69,7 @@ export class ConsentQueryDto {
     example: ConsentEntityType.Order,
   })
   @IsOptional()
+  @Transform(emptyToUndefined)
   @IsEnum(ConsentEntityType)
   entity_type?: ConsentEntityType;
 
@@ -65,6 +79,7 @@ export class ConsentQueryDto {
     example: ConsentType.OrderEdit,
   })
   @IsOptional()
+  @Transform(emptyToUndefined)
   @IsEnum(ConsentType)
   consent_type?: ConsentType;
 
@@ -73,9 +88,64 @@ export class ConsentQueryDto {
     example: 42,
   })
   @IsOptional()
-  @Type(() => Number)
+  @Transform(emptyToNumber)
   @IsInt()
   entity_id?: number;
+
+  @ApiPropertyOptional({
+    description: 'Filter by creator ID',
+    example: 2,
+  })
+  @IsOptional()
+  @Transform(emptyToNumber)
+  @IsInt()
+  created_by_id?: number;
+
+  @ApiPropertyOptional({
+    enum: Role,
+    description: 'Filter by creator role (Admin, SuperAdmin, Vendor, etc.)',
+  })
+  @IsOptional()
+  @Transform(emptyToUndefined)
+  @IsEnum(Role)
+  created_by_role?: Role;
+
+  @ApiPropertyOptional({
+    enum: ConsentDateFilterField,
+    default: ConsentDateFilterField.CREATED_AT,
+    description: 'Field to apply date range filter against',
+  })
+  @IsOptional()
+  @Transform(emptyToUndefined)
+  @IsEnum(ConsentDateFilterField)
+  date_filter_by?: ConsentDateFilterField = ConsentDateFilterField.CREATED_AT;
+
+  @ApiPropertyOptional({
+    description: 'Start date in ISO format',
+    example: '2026-01-01T00:00:00.000Z',
+  })
+  @IsOptional()
+  @Transform(emptyToUndefined)
+  @IsString()
+  start_date?: string;
+
+  @ApiPropertyOptional({
+    description: 'End date in ISO format',
+    example: '2026-12-31T23:59:59.999Z',
+  })
+  @IsOptional()
+  @Transform(emptyToUndefined)
+  @IsString()
+  end_date?: string;
+
+  @ApiPropertyOptional({
+    description: 'Search across consent ID, formated_id, title, description, or entity_id',
+    example: 'CNS0000001',
+  })
+  @IsOptional()
+  @Transform(emptyToUndefined)
+  @IsString()
+  search?: string;
 }
 
 export class GroupedConsentDto {
@@ -97,5 +167,3 @@ export class GroupedConsentDto {
   @IsInt()
   entity_id?: number;
 }
-
-export class GroupedConsentQueryDto extends GroupedConsentDto {}

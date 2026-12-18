@@ -1,4 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { PaginationMetaDto } from 'src/core/response/dto/pagination.dto';
 import {
   DisputeType,
   DisputeStatus,
@@ -122,4 +123,12 @@ export class DisputeResponseDto {
     vendor_name: string;
     mobile_number: string;
   };
+}
+
+export class PaginatedDisputeListResponseDto {
+  @ApiProperty({ type: [DisputeResponseDto] })
+  items: DisputeResponseDto[];
+
+  @ApiProperty({ type: PaginationMetaDto })
+  pagination: PaginationMetaDto;
 }

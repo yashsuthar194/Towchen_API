@@ -1,9 +1,13 @@
-import { Controller, Get, Post, Put, Delete, Body, Param, UseGuards, ParseIntPipe } from '@nestjs/common';
+import { Controller, Get, Post, Put, Delete, Body, Param, UseGuards, ParseIntPipe, HttpCode, HttpStatus } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { SubscriptionPlanService } from './subscription-plan.service';
 import { CreateSubscriptionPlanDto } from './dto/create-subscription-plan.dto';
 import { UpdateSubscriptionPlanDto } from './dto/update-subscription-plan.dto';
-import { SubscriptionPlanDto } from './dto/subscription-plan.dto';
+import {
+  SubscriptionPlanDto,
+  PaginatedSubscriptionPlanResponseDto,
+} from './dto/subscription-plan.dto';
+import { SubscriptionPlanFilterDto } from './dto/subscription-plan-filter.dto';
 import { ResponseDto } from '../../core/response/dto/response.dto';
 import { ApiResponseDto, ApiResponseDtoNull } from '../../core/response/decorators/api-response-dto.decorator';
 import { JwtAuthGuard } from '../../services/jwt/guards/jwt-auth.guard';
@@ -22,14 +26,17 @@ export class SubscriptionPlanController {
     return ResponseDto.retrieved('Active subscription plans retrieved successfully', plans as any);
   }
 
-  @Get('all')
+  @Post('all')
+  @HttpCode(HttpStatus.OK)
   @ApiBearerAuth('JWT-auth')
   @UseGuards(JwtAuthGuard, AdminGuard)
-  @ApiOperation({ summary: 'Get all subscription plans (Admin only)' })
-  @ApiResponseDto(SubscriptionPlanDto, true)
-  async findAll(): Promise<ResponseDto<SubscriptionPlanDto[]>> {
-    const plans = await this.subscriptionPlanService.findAllAsync();
-    return ResponseDto.retrieved('All subscription plans retrieved successfully', plans as any);
+  @ApiOperation({ summary: 'Get paginated list of all subscription plans with filters (Admin only)' })
+  @ApiResponseDto(PaginatedSubscriptionPlanResponseDto)
+  async findAll(
+    @Body() filterDto: SubscriptionPlanFilterDto,
+  ): Promise<ResponseDto<PaginatedSubscriptionPlanResponseDto>> {
+    const result = await this.subscriptionPlanService.findAllAsync(filterDto);
+    return ResponseDto.retrieved('All subscription plans retrieved successfully', result as any);
   }
 
   @Get(':id')

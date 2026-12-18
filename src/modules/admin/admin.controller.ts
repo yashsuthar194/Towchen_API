@@ -1,7 +1,8 @@
-import { Controller, Get, Post, Put, Delete, Param, Body, UseGuards, HttpStatus, ParseIntPipe } from '@nestjs/common';
+import { Controller, Get, Post, Put, Delete, Param, Body, UseGuards, HttpStatus, HttpCode, ParseIntPipe } from '@nestjs/common';
 import { AdminService } from './admin.service';
 import { CreateAdminDto } from './dto/create-admin.dto';
 import { UpdateAdminDto } from './dto/update-admin.dto';
+import { AdminListFilterDto } from './dto/admin-list-filter.dto';
 import { ResponseDto } from 'src/core/response/dto/response.dto';
 import { ApiOperation, ApiResponse, ApiTags, ApiBearerAuth } from '@nestjs/swagger';
 import { JwtAuthGuard } from 'src/services/jwt/guards/jwt-auth.guard';
@@ -22,11 +23,12 @@ export class AdminController {
     return new ResponseDto(true, HttpStatus.CREATED, 'Admin created successfully', data);
   }
 
-  @Get()
-  @ApiOperation({ summary: 'Get all active admins (SuperAdmin only)' })
+  @Post('list')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Get paginated list of active admins with filters (SuperAdmin only)' })
   @ApiResponse({ status: 200, description: 'List of admins retrieved successfully' })
-  async findAll() {
-    const data = await this._adminService.findAll();
+  async findAll(@Body() filterDto: AdminListFilterDto) {
+    const data = await this._adminService.findAll(filterDto);
     return new ResponseDto(true, HttpStatus.OK, 'Admins retrieved successfully', data);
   }
 

@@ -30,6 +30,12 @@ import { ConsentActionDto, ConsentRejectDto } from './dto/consent-action.dto';
 import { ConsentQueryDto } from './dto/consent-query.dto';
 import { ConsentActionDispatcherService } from './handlers/consent-action-dispatcher.service';
 import { OrderActivityService } from '../order/order-activity.service';
+import {
+  buildDateRange,
+  buildPaginationMeta,
+  normalizePagination,
+  parseSearchNumericId,
+} from 'src/core/utils/query-filter.util';
 
 /**
  * Standard mapping of Parent Entities to their supported Consent Types and UI labels.
@@ -940,9 +946,7 @@ export class ConsentService {
   // ─────────────────────────────────────────────────────────────────────────
 
   async findAll(query: ConsentQueryDto) {
-    const page = Math.max(1, Number(query.page) || 1);
-    const limit = Math.min(100, Math.max(1, Number(query.limit) || 10));
-    const skip = (page - 1) * limit;
+    const { page, limit, skip } = normalizePagination(query.page, query.limit);
 
     const where: Prisma.consent_requestWhereInput = {};
 
@@ -951,6 +955,28 @@ export class ConsentService {
     if (query.entity_type) where.entity_type = query.entity_type;
     if (query.consent_type) where.consent_type = query.consent_type;
     if (query.entity_id) where.entity_id = Number(query.entity_id);
+    if (query.created_by_id) where.created_by_id = Number(query.created_by_id);
+    if (query.created_by_role) where.created_by_role = query.created_by_role;
+
+    const dateRange = buildDateRange(query.start_date, query.end_date);
+    if (dateRange) {
+      const dateField = query.date_filter_by || 'created_at';
+      where[dateField] = dateRange;
+    }
+
+    if (query.search?.trim()) {
+      const q = query.search.trim();
+      const numericId = parseSearchNumericId(q);
+      const orConditions: Prisma.consent_requestWhereInput[] = [
+        { formated_id: { contains: q, mode: 'insensitive' } },
+        { title: { contains: q, mode: 'insensitive' } },
+        { description: { contains: q, mode: 'insensitive' } },
+      ];
+      if (numericId) {
+        orConditions.push({ id: numericId }, { entity_id: numericId });
+      }
+      where.AND = [{ OR: orConditions }];
+    }
 
     const [items, total] = await Promise.all([
       this.prisma.consent_request.findMany({
@@ -1000,10 +1026,7 @@ export class ConsentService {
 
     return {
       items: enrichedItems,
-      page,
-      limit,
-      total,
-      total_pages: Math.ceil(total / limit),
+      pagination: buildPaginationMeta(page, limit, total),
     };
   }
 

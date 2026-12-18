@@ -3,6 +3,8 @@ import {
   Controller,
   Delete,
   Get,
+  HttpCode,
+  HttpStatus,
   Param,
   ParseIntPipe,
   Post,
@@ -20,7 +22,11 @@ import {
 import { ServiceLocationService } from './service-location.service';
 import { CreateServiceLocationDto } from './dto/create-service-location.dto';
 import { UpsertLocationPricingDto } from './dto/upsert-location-pricing.dto';
-import { ServiceLocationDto } from './dto/service-location.dto';
+import {
+  ServiceLocationDto,
+  PaginatedServiceLocationResponseDto,
+} from './dto/service-location.dto';
+import { ServiceLocationFilterDto } from './dto/service-location-filter.dto';
 
 @ApiTags('Service Location')
 @ApiBearerAuth('JWT-auth')
@@ -33,12 +39,17 @@ export class ServiceLocationController {
 
   // ─── Location CRUD ───────────────────────────────────────────────────────────
 
-  @Get()
-  @ApiOperation({ summary: 'List all ServiceArea locations (shown to vendors during registration)' })
-  @ApiResponseDto(ServiceLocationDto, true)
-  async findAll(): Promise<ResponseDto<ServiceLocationDto[]>> {
-    const locations = await this._serviceLocationService.findAllAsync();
-    return ResponseDto.retrieved('Service locations retrieved', locations);
+  @Post('list')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Get paginated list of ServiceArea locations with filters',
+  })
+  @ApiResponseDto(PaginatedServiceLocationResponseDto)
+  async findAll(
+    @Body() filterDto: ServiceLocationFilterDto,
+  ): Promise<ResponseDto<PaginatedServiceLocationResponseDto>> {
+    const result = await this._serviceLocationService.findAllAsync(filterDto);
+    return ResponseDto.retrieved('Service locations retrieved', result);
   }
 
   @Get(':id')

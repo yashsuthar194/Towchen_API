@@ -1,4 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { PaginationMetaDto } from 'src/core/response/dto/pagination.dto';
 
 /** Slim response DTO for a single location_pricing row. */
 export class LocationPricingDto {
@@ -67,4 +68,12 @@ export class ServiceLocationDto {
 
   @ApiProperty()
   created_at: Date;
+}
+
+export class PaginatedServiceLocationResponseDto {
+  @ApiProperty({ type: [ServiceLocationDto] })
+  items: ServiceLocationDto[];
+
+  @ApiProperty({ type: PaginationMetaDto })
+  pagination: PaginationMetaDto;
 }

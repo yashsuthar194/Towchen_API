@@ -9,6 +9,8 @@ import {
   UseGuards,
   UseInterceptors,
   UploadedFiles,
+  HttpCode,
+  HttpStatus,
 } from '@nestjs/common';
 import { FilesInterceptor } from '@nestjs/platform-express';
 import {
@@ -28,6 +30,7 @@ import { DisputeQueryDto } from './dto/dispute-query.dto';
 import {
   DisputeResponseDto,
   DisputeAuditLogResponseDto,
+  PaginatedDisputeListResponseDto,
 } from './dto/dispute-response.dto';
 import { JwtAuthGuard } from 'src/services/jwt/guards/jwt-auth.guard';
 import { DisputeRoleGuard } from './guards/dispute-role.guard';
@@ -249,14 +252,15 @@ export class DisputeController {
   // ADMIN READ ENDPOINTS
   // ─────────────────────────────────────────────────────────────────────────
 
-  @Get()
+  @Post('list')
+  @HttpCode(HttpStatus.OK)
   @ApiOperation({
-    summary: 'Get paginated list of all dispute requests (Admin)',
+    summary: 'Get paginated list of all dispute requests with filters (Admin)',
     description:
-      'Allows administrators to query disputes with filters for status, dispute_type, order_id, vendor_id.',
+      'Allows administrators to query disputes with filters for status, current_step, dispute_type, order_id, vendor_id, amounts, date range, and search.',
   })
-  @ApiResponseDto(DisputeResponseDto, true, 200)
-  async findAll(@Query() query: DisputeQueryDto): Promise<ResponseDto<any>> {
+  @ApiResponseDto(PaginatedDisputeListResponseDto, false, 200)
+  async findAll(@Body() query: DisputeQueryDto): Promise<ResponseDto<any>> {
     const result = await this.disputeService.findAll(query);
     return ResponseDto.retrieved('Disputes fetched successfully', result);
   }

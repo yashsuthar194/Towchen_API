@@ -10,11 +10,14 @@ import {
   UseInterceptors,
   UseGuards,
   BadRequestException,
+  HttpCode,
+  HttpStatus,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { ApiBearerAuth, ApiBody, ApiConsumes, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { VendorService } from './vendor.service';
-import { VendorListDto } from './dto/vendor-list.dto';
+import { VendorListDto, PaginatedVendorListResponseDto } from './dto/vendor-list.dto';
+import { VendorListFilterDto } from './dto/vendor-list-filter.dto';
 import { VendorDetailDto } from './dto/vendor-detail.dto';
 import { SubServiceDto } from './dto/service.dto';
 import { CreateVendorDto } from './dto/create-vendor.dto';
@@ -162,19 +165,23 @@ export class VendorController {
   }
 
   /**
-   * Retrieves a list of all active (non-deleted) vendors with basic
-   * information such as name, email, services, and status.
-   *
-   * @returns An array of vendor summaries
+   * POST /vendor/list
+   * Retrieves a paginated, filterable list of active (non-deleted) vendors.
    */
   // Admin Auth endpoint
   @UseGuards(JwtAuthGuard, AdminGuard)
   @ApiBearerAuth('JWT-auth')
-  @Get('list')
-  @ApiResponseDto(VendorListDto, true, 200)
-  async getListAsync(): Promise<ResponseDto<VendorListDto[]>> {
-    const vendors = await this._vendorService.getListAsync();
-    return ResponseDto.retrieved('Vendors retrieved successfully', vendors);
+  @Post('list')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Get paginated list of vendors with filters (Admin only)',
+  })
+  @ApiResponseDto(PaginatedVendorListResponseDto, false, 200)
+  async getListAsync(
+    @Body() filterDto: VendorListFilterDto,
+  ): Promise<ResponseDto<PaginatedVendorListResponseDto>> {
+    const result = await this._vendorService.getListAsync(filterDto);
+    return ResponseDto.retrieved('Vendors retrieved successfully', result);
   }
 
   /**

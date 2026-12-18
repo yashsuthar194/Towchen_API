@@ -1,5 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { VehicleType } from '@prisma/client';
+import { PaginationMetaDto } from 'src/core/response/dto/pagination.dto';
 
 export class SubscriptionPlanDto {
   @ApiProperty()
@@ -31,4 +32,12 @@ export class SubscriptionPlanDto {
 
   @ApiProperty()
   updated_at: Date;
+}
+
+export class PaginatedSubscriptionPlanResponseDto {
+  @ApiProperty({ type: [SubscriptionPlanDto] })
+  items: SubscriptionPlanDto[];
+
+  @ApiProperty({ type: PaginationMetaDto })
+  pagination: PaginationMetaDto;
 }

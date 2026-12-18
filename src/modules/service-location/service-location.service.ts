@@ -3,12 +3,22 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { LocationCategory } from '@prisma/client';
+import { LocationCategory, Prisma } from '@prisma/client';
 import { PrismaService } from 'src/core/prisma/prisma.service';
 import { MapsService } from 'src/services/maps/maps.service';
 import { CreateServiceLocationDto } from './dto/create-service-location.dto';
 import { UpsertLocationPricingDto } from './dto/upsert-location-pricing.dto';
-import { ServiceLocationDto } from './dto/service-location.dto';
+import {
+  ServiceLocationDto,
+  PaginatedServiceLocationResponseDto,
+} from './dto/service-location.dto';
+import { ServiceLocationFilterDto } from './dto/service-location-filter.dto';
+import {
+  buildDateRange,
+  buildPaginationMeta,
+  normalizePagination,
+  parseSearchNumericId,
+} from 'src/core/utils/query-filter.util';
 
 @Injectable()
 export class ServiceLocationService {
@@ -20,24 +30,68 @@ export class ServiceLocationService {
   // ─── List ────────────────────────────────────────────────────────────────────
 
   /**
-   * Returns all active ServiceArea locations (used by the vendor registration form).
+   * Returns a paginated, filterable list of ServiceArea locations.
    * Includes the pricing ceilings configured for each location.
    */
-  async findAllAsync(): Promise<ServiceLocationDto[]> {
-    const locations = await this.prisma.location.findMany({
-      where: { category: LocationCategory.ServiceArea },
-      include: {
-        location_pricings: {
-          include: {
-            sub_service: true,
+  async findAllAsync(
+    filter: ServiceLocationFilterDto = {},
+  ): Promise<PaginatedServiceLocationResponseDto> {
+    const { page, limit, skip } = normalizePagination(filter.page, filter.limit);
+
+    const where: Prisma.locationWhereInput = {
+      category: LocationCategory.ServiceArea,
+    };
+
+    if (filter.city?.trim()) where.city = { contains: filter.city.trim(), mode: 'insensitive' };
+    if (filter.state?.trim()) where.state = { contains: filter.state.trim(), mode: 'insensitive' };
+    if (filter.pincode?.trim()) where.pincode = { contains: filter.pincode.trim(), mode: 'insensitive' };
+    if (filter.country?.trim()) where.country = { contains: filter.country.trim(), mode: 'insensitive' };
+    if (filter.sub_service_id) {
+      where.location_pricings = { some: { sub_service_id: filter.sub_service_id } };
+    }
+
+    const createdRange = buildDateRange(filter.start_date, filter.end_date);
+    if (createdRange) where.created_at = createdRange;
+
+    if (filter.search?.trim()) {
+      const q = filter.search.trim();
+      const numericId = parseSearchNumericId(q);
+      const orConditions: Prisma.locationWhereInput[] = [
+        { description: { contains: q, mode: 'insensitive' } },
+        { address: { contains: q, mode: 'insensitive' } },
+        { area: { contains: q, mode: 'insensitive' } },
+        { city: { contains: q, mode: 'insensitive' } },
+        { state: { contains: q, mode: 'insensitive' } },
+        { pincode: { contains: q, mode: 'insensitive' } },
+        { country: { contains: q, mode: 'insensitive' } },
+        { landmark: { contains: q, mode: 'insensitive' } },
+        { place_id: { contains: q, mode: 'insensitive' } },
+      ];
+      if (numericId) orConditions.push({ id: numericId });
+      where.AND = [{ OR: orConditions }];
+    }
+
+    const [total, locations] = await Promise.all([
+      this.prisma.location.count({ where }),
+      this.prisma.location.findMany({
+        where,
+        skip,
+        take: limit,
+        include: {
+          location_pricings: {
+            include: {
+              sub_service: true,
+            },
           },
         },
-      },
-      orderBy: { id: 'asc' },
-    });
+        orderBy: { id: 'desc' },
+      }),
+    ]);
 
-    // Map the internal location record to the response DTO shape
-    return locations.map((l) => this.toDto(l));
+    return {
+      items: locations.map((l) => this.toDto(l)),
+      pagination: buildPaginationMeta(page, limit, total),
+    };
   }
 
   /**
