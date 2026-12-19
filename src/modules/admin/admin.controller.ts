@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Put, Delete, Param, Body, Query, UseGuards, HttpStatus, ParseIntPipe } from '@nestjs/common';
+import { Controller, Get, Post, Put, Delete, Param, Body, UseGuards, HttpCode, HttpStatus, ParseIntPipe } from '@nestjs/common';
 import { AdminService } from './admin.service';
 import { CreateAdminDto } from './dto/create-admin.dto';
 import { UpdateAdminDto } from './dto/update-admin.dto';
@@ -23,11 +23,12 @@ export class AdminController {
     return new ResponseDto(true, HttpStatus.CREATED, 'Admin created successfully', data);
   }
 
-  @Get()
+  @Post('list')
+  @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Get paginated list of active admins (SuperAdmin only)' })
   @ApiResponse({ status: 200, description: 'List of admins retrieved successfully' })
-  async findAll(@Query() query: AdminListFilterDto) {
-    const data = await this._adminService.findAll(query);
+  async findAll(@Body() filterDto: AdminListFilterDto) {
+    const data = await this._adminService.findAll(filterDto);
     return new ResponseDto(true, HttpStatus.OK, 'Admins retrieved successfully', data);
   }
 

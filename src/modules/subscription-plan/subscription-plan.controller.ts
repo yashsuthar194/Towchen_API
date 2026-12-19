@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Put, Delete, Body, Param, Query, UseGuards, ParseIntPipe } from '@nestjs/common';
+import { Controller, Get, Post, Put, Delete, Body, Param, UseGuards, ParseIntPipe, HttpCode, HttpStatus } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { SubscriptionPlanService } from './subscription-plan.service';
 import { CreateSubscriptionPlanDto } from './dto/create-subscription-plan.dto';
@@ -26,15 +26,16 @@ export class SubscriptionPlanController {
     return ResponseDto.retrieved('Active subscription plans retrieved successfully', plans as any);
   }
 
-  @Get('all')
+  @Post('all')
+  @HttpCode(HttpStatus.OK)
   @ApiBearerAuth('JWT-auth')
   @UseGuards(JwtAuthGuard, AdminGuard)
   @ApiOperation({ summary: 'Get paginated list of all subscription plans (Admin only)' })
   @ApiResponseDto(PaginatedSubscriptionPlanResponseDto)
   async findAll(
-    @Query() query: SubscriptionPlanFilterDto,
+    @Body() filterDto: SubscriptionPlanFilterDto,
   ): Promise<ResponseDto<PaginatedSubscriptionPlanResponseDto>> {
-    const result = await this.subscriptionPlanService.findAllAsync(query);
+    const result = await this.subscriptionPlanService.findAllAsync(filterDto);
     return ResponseDto.retrieved('All subscription plans retrieved successfully', result as any);
   }
 

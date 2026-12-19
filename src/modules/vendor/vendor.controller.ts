@@ -3,10 +3,11 @@ import {
   Controller,
   Delete,
   Get,
+  HttpCode,
+  HttpStatus,
   Param,
   Post,
   Put,
-  Query,
   UploadedFile,
   UseInterceptors,
   UseGuards,
@@ -164,21 +165,22 @@ export class VendorController {
   }
 
   /**
-   * GET /vendor/list
+   * POST /vendor/list
    * Retrieves a paginated, searchable list of active (non-deleted) vendors.
    */
   // Admin Auth endpoint
   @UseGuards(JwtAuthGuard, AdminGuard)
   @ApiBearerAuth('JWT-auth')
-  @Get('list')
+  @Post('list')
+  @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Get paginated list of vendors (Admin only)',
   })
   @ApiResponseDto(PaginatedVendorListResponseDto, false, 200)
   async getListAsync(
-    @Query() query: VendorListFilterDto,
+    @Body() filterDto: VendorListFilterDto,
   ): Promise<ResponseDto<PaginatedVendorListResponseDto>> {
-    const result = await this._vendorService.getListAsync(query);
+    const result = await this._vendorService.getListAsync(filterDto);
     return ResponseDto.retrieved('Vendors retrieved successfully', result);
   }
 
