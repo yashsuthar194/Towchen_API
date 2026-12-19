@@ -31,7 +31,6 @@ import { ConsentQueryDto } from './dto/consent-query.dto';
 import { ConsentActionDispatcherService } from './handlers/consent-action-dispatcher.service';
 import { OrderActivityService } from '../order/order-activity.service';
 import {
-  buildDateRange,
   buildPaginationMeta,
   normalizePagination,
   parseSearchNumericId,
@@ -949,20 +948,6 @@ export class ConsentService {
     const { page, limit, skip } = normalizePagination(query.page, query.limit);
 
     const where: Prisma.consent_requestWhereInput = {};
-
-    if (query.status) where.status = query.status;
-    if (query.current_step) where.current_step = query.current_step;
-    if (query.entity_type) where.entity_type = query.entity_type;
-    if (query.consent_type) where.consent_type = query.consent_type;
-    if (query.entity_id) where.entity_id = Number(query.entity_id);
-    if (query.created_by_id) where.created_by_id = Number(query.created_by_id);
-    if (query.created_by_role) where.created_by_role = query.created_by_role;
-
-    const dateRange = buildDateRange(query.start_date, query.end_date);
-    if (dateRange) {
-      const dateField = query.date_filter_by || 'created_at';
-      where[dateField] = dateRange;
-    }
 
     if (query.search?.trim()) {
       const q = query.search.trim();

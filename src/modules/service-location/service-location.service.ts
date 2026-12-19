@@ -14,7 +14,6 @@ import {
 } from './dto/service-location.dto';
 import { ServiceLocationFilterDto } from './dto/service-location-filter.dto';
 import {
-  buildDateRange,
   buildPaginationMeta,
   normalizePagination,
   parseSearchNumericId,
@@ -30,7 +29,7 @@ export class ServiceLocationService {
   // ─── List ────────────────────────────────────────────────────────────────────
 
   /**
-   * Returns a paginated, filterable list of ServiceArea locations.
+   * Returns a paginated, searchable list of ServiceArea locations.
    * Includes the pricing ceilings configured for each location.
    */
   async findAllAsync(
@@ -41,17 +40,6 @@ export class ServiceLocationService {
     const where: Prisma.locationWhereInput = {
       category: LocationCategory.ServiceArea,
     };
-
-    if (filter.city?.trim()) where.city = { contains: filter.city.trim(), mode: 'insensitive' };
-    if (filter.state?.trim()) where.state = { contains: filter.state.trim(), mode: 'insensitive' };
-    if (filter.pincode?.trim()) where.pincode = { contains: filter.pincode.trim(), mode: 'insensitive' };
-    if (filter.country?.trim()) where.country = { contains: filter.country.trim(), mode: 'insensitive' };
-    if (filter.sub_service_id) {
-      where.location_pricings = { some: { sub_service_id: filter.sub_service_id } };
-    }
-
-    const createdRange = buildDateRange(filter.start_date, filter.end_date);
-    if (createdRange) where.created_at = createdRange;
 
     if (filter.search?.trim()) {
       const q = filter.search.trim();

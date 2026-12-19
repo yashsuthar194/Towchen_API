@@ -22,8 +22,6 @@ import {
   Prisma,
 } from '@prisma/client';
 import {
-  buildDateRange,
-  buildNumericRange,
   buildPaginationMeta,
   normalizePagination,
   parseSearchNumericId,
@@ -680,34 +678,11 @@ export class DisputeService {
   // READ / QUERY METHODS
   // ─────────────────────────────────────────────────────────────────────────
 
-  async findAll(query: DisputeQueryDto) {
+  async findAll(query: DisputeQueryDto, vendorId?: number) {
     const { page, limit, skip } = normalizePagination(query.page, query.limit);
 
     const where: Prisma.dispute_requestWhereInput = {};
-    if (query.status) where.status = query.status;
-    if (query.current_step) where.current_step = query.current_step;
-    if (query.dispute_type) where.dispute_type = query.dispute_type;
-    if (query.order_id) where.order_id = query.order_id;
-    if (query.vendor_id) where.vendor_id = query.vendor_id;
-    if (query.created_by_id) where.created_by_id = query.created_by_id;
-
-    const claimedRange = buildNumericRange(
-      query.min_claimed_amount,
-      query.max_claimed_amount,
-    );
-    if (claimedRange) where.claimed_amount = claimedRange;
-
-    const resolvedRange = buildNumericRange(
-      query.min_resolved_amount,
-      query.max_resolved_amount,
-    );
-    if (resolvedRange) where.resolved_amount = resolvedRange;
-
-    const dateRange = buildDateRange(query.start_date, query.end_date);
-    if (dateRange) {
-      const dateField = query.date_filter_by || 'created_at';
-      where[dateField] = dateRange;
-    }
+    if (vendorId) where.vendor_id = vendorId;
 
     if (query.search?.trim()) {
       const q = query.search.trim();
@@ -830,8 +805,7 @@ export class DisputeService {
   }
 
   async findByVendor(vendorId: number, query: DisputeQueryDto) {
-    query.vendor_id = vendorId;
-    return this.findAll(query);
+    return this.findAll(query, vendorId);
   }
 
   async getAuditLogs(id: number) {

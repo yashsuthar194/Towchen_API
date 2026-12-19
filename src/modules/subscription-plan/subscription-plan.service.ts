@@ -5,8 +5,6 @@ import { CreateSubscriptionPlanDto } from './dto/create-subscription-plan.dto';
 import { UpdateSubscriptionPlanDto } from './dto/update-subscription-plan.dto';
 import { SubscriptionPlanFilterDto } from './dto/subscription-plan-filter.dto';
 import {
-  buildDateRange,
-  buildNumericRange,
   buildPaginationMeta,
   normalizePagination,
   parseSearchNumericId,
@@ -39,23 +37,6 @@ export class SubscriptionPlanService {
     const { page, limit, skip } = normalizePagination(filter.page, filter.limit);
 
     const where: Prisma.subscription_planWhereInput = {};
-    if (filter.vehicle_type) where.vehicle_type = filter.vehicle_type;
-    if (filter.is_active !== undefined) where.is_active = filter.is_active;
-    if (filter.plan_period_months !== undefined) {
-      where.plan_period_months = filter.plan_period_months;
-    }
-
-    const priceRange = buildNumericRange(filter.min_price, filter.max_price);
-    if (priceRange) where.pricing = priceRange;
-
-    const incidentsRange = buildNumericRange(filter.min_incidents, filter.max_incidents);
-    if (incidentsRange) where.incidents = incidentsRange;
-
-    const distanceRange = buildNumericRange(filter.min_distance_km, filter.max_distance_km);
-    if (distanceRange) where.distance_km = distanceRange;
-
-    const createdRange = buildDateRange(filter.start_date, filter.end_date);
-    if (createdRange) where.created_at = createdRange;
 
     if (filter.search?.trim()) {
       const q = filter.search.trim();

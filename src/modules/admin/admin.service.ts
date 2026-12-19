@@ -6,7 +6,6 @@ import { AdminListFilterDto } from './dto/admin-list-filter.dto';
 import { Hash } from 'src/shared/helper/hash';
 import { Prisma, Role } from '@prisma/client';
 import {
-  buildDateRange,
   buildPaginationMeta,
   normalizePagination,
   parseSearchNumericId,
@@ -19,12 +18,6 @@ export class AdminService {
     const { page, limit, skip } = normalizePagination(filter.page, filter.limit);
 
     const where: Prisma.adminWhereInput = { is_deleted: false };
-    if (filter.role) where.role = filter.role;
-    if (filter.consent_role) where.consent_roles = { has: filter.consent_role };
-    if (filter.dispute_role) where.dispute_roles = { has: filter.dispute_role };
-
-    const createdRange = buildDateRange(filter.start_date, filter.end_date);
-    if (createdRange) where.created_at = createdRange;
 
     if (filter.search?.trim()) {
       const q = filter.search.trim();

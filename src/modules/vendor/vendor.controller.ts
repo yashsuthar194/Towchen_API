@@ -6,12 +6,11 @@ import {
   Param,
   Post,
   Put,
+  Query,
   UploadedFile,
   UseInterceptors,
   UseGuards,
   BadRequestException,
-  HttpCode,
-  HttpStatus,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
@@ -165,22 +164,21 @@ export class VendorController {
   }
 
   /**
-   * POST /vendor/list
-   * Retrieves a paginated, filterable list of active (non-deleted) vendors.
+   * GET /vendor/list
+   * Retrieves a paginated, searchable list of active (non-deleted) vendors.
    */
   // Admin Auth endpoint
   @UseGuards(JwtAuthGuard, AdminGuard)
   @ApiBearerAuth('JWT-auth')
-  @Post('list')
-  @HttpCode(HttpStatus.OK)
+  @Get('list')
   @ApiOperation({
-    summary: 'Get paginated list of vendors with filters (Admin only)',
+    summary: 'Get paginated list of vendors (Admin only)',
   })
   @ApiResponseDto(PaginatedVendorListResponseDto, false, 200)
   async getListAsync(
-    @Body() filterDto: VendorListFilterDto,
+    @Query() query: VendorListFilterDto,
   ): Promise<ResponseDto<PaginatedVendorListResponseDto>> {
-    const result = await this._vendorService.getListAsync(filterDto);
+    const result = await this._vendorService.getListAsync(query);
     return ResponseDto.retrieved('Vendors retrieved successfully', result);
   }
 

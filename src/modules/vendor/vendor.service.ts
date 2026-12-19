@@ -16,7 +16,6 @@ import { UpsertVendorAddressDto } from './dto/upsert-vendor-address.dto';
 import { LocationService } from '../location/location.service';
 import { Prisma, SignatureType, Role, OrderStatus, DispatchRoundStatus, ReviewUserType, LocationCategory, DriverStatus, VehicleStatus } from '@prisma/client';
 import {
-  buildDateRange,
   buildPaginationMeta,
   normalizePagination,
   parseSearchNumericId,
@@ -60,7 +59,7 @@ export class VendorService {
 
   //#region Get
   /**
-   * Retrieves a paginated, filterable list of active (non-deleted) vendors.
+   * Retrieves a paginated, searchable list of active (non-deleted) vendors.
    */
   async getListAsync(
     filter: VendorListFilterDto = {},
@@ -70,28 +69,6 @@ export class VendorService {
     const where: Prisma.vendorWhereInput = {
       is_deleted: false,
     };
-
-    if (filter.status) where.status = filter.status;
-    if (filter.organization_type) where.organization_type = filter.organization_type;
-    if (filter.is_gst_vendor !== undefined) where.is_gst_vendor = filter.is_gst_vendor;
-    if (filter.is_email_verified !== undefined) where.is_email_verified = filter.is_email_verified;
-    if (filter.is_number_verified !== undefined) where.is_number_verified = filter.is_number_verified;
-    if (filter.agreement_status !== undefined) where.agreement_status = filter.agreement_status;
-    if (filter.approved_by) where.approved_by = filter.approved_by;
-    if (filter.service_id) {
-      where.services = { some: { id: filter.service_id } };
-    }
-
-    const locationWhere: Prisma.vendor_locationWhereInput = {};
-    if (filter.city?.trim()) locationWhere.city = { contains: filter.city.trim(), mode: 'insensitive' };
-    if (filter.state?.trim()) locationWhere.state = { contains: filter.state.trim(), mode: 'insensitive' };
-    if (filter.pincode?.trim()) locationWhere.pincode = { contains: filter.pincode.trim(), mode: 'insensitive' };
-    if (Object.keys(locationWhere).length > 0) {
-      where.vendor_location = { is: locationWhere };
-    }
-
-    const createdRange = buildDateRange(filter.start_date, filter.end_date);
-    if (createdRange) where.created_at = createdRange;
 
     if (filter.search?.trim()) {
       const q = filter.search.trim();

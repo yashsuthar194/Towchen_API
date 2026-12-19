@@ -7,8 +7,6 @@ import {
   Query,
   UseGuards,
   ParseIntPipe,
-  HttpCode,
-  HttpStatus,
 } from '@nestjs/common';
 import {
   ApiTags,
@@ -226,16 +224,15 @@ export class ConsentController {
     return ResponseDto.retrieved('Grouped consent requests fetched successfully', result);
   }
 
-  @Post('list')
-  @HttpCode(HttpStatus.OK)
+  @Get()
   @UseGuards(AdminGuard)
   @ApiOperation({
-    summary: 'Get paginated list of consent requests with filters',
+    summary: 'Get paginated list of consent requests',
     description:
-      'Returns a paginated list of consents with filters for status, current_step, entity_type, consent_type, entity_id, creator, date range, and search.',
+      'Returns a paginated list of consents with optional search.',
   })
   @ApiResponseDto(ConsentListResponseDto, false, 200)
-  async findAll(@Body() query: ConsentQueryDto): Promise<ResponseDto<any>> {
+  async findAll(@Query() query: ConsentQueryDto): Promise<ResponseDto<any>> {
     const result = await this.consentService.findAll(query);
     return ResponseDto.retrieved('Consent requests fetched successfully', result);
   }
