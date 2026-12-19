@@ -10,7 +10,7 @@ import { IoAdapter } from '@nestjs/platform-socket.io';
 dns.setDefaultResultOrder('ipv4first');
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create(AppModule, { rawBody: true });
   app.enableCors();
 
   const config = app.get(TypedConfigService);

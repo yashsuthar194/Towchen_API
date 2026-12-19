@@ -9,6 +9,7 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from 'src/core/prisma/prisma.service';
 import { StorageService } from 'src/services/storage/storage.service';
+import { RazorpayService } from 'src/services/razorpay/razorpay.service';
 import { PackagePdfService } from './services/package-pdf.service';
 import { CreateDealerPackageOrderDto, UploadInspectionDto } from './dto/create-dealer-package-order.dto';
 import { UpdatePackageUsageDto } from './dto/update-package-usage.dto';
@@ -29,6 +30,7 @@ import {
   DealerPayoutRequestStatus,
   DealerPayoutStatus,
   PackagePaymentStatus,
+  PaymentTransactionStatus,
   Prisma,
   Role,
 } from '@prisma/client';
@@ -53,6 +55,7 @@ export class DealerPackageOrderService {
     private readonly prisma: PrismaService,
     private readonly storageService: StorageService,
     private readonly pdfService: PackagePdfService,
+    private readonly razorpayService: RazorpayService,
   ) { }
 
   /**
@@ -90,10 +93,6 @@ export class DealerPackageOrderService {
         'If uploading inspection photos now, please provide all 6 mandatory inspection photos (front, rear, left, right, odometer, chassis), or leave all empty to allow customer upload.',
       );
     }
-
-    const initialStatus = hasAllImages
-      ? DealerPackageStatus.Active
-      : DealerPackageStatus.PendingInspection;
 
     // 2. Fetch authenticated dealer
     const dealer = await this.prisma.dealer.findFirst({
@@ -290,8 +289,8 @@ export class DealerPackageOrderService {
           cab_service_used: 0,
           start_date: startDate,
           expiry_date: expiryDate,
-          status: initialStatus,
-          payment_status: 'PendingInternalSettlement',
+          status: DealerPackageStatus.PendingPayment,
+          payment_status: PackagePaymentStatus.Pending,
         },
         include: {
           customer: true,
@@ -302,94 +301,461 @@ export class DealerPackageOrderService {
       return { order, customer, vehicle };
     });
 
-    // 8. Generate Package Certificate PDF
+    // 8. Create Razorpay Order & payment transaction record (PDF is generated after payment succeeds)
+    let rzpOrder;
+    try {
+      rzpOrder = await this.razorpayService.createOrderAsync({
+        amountInr: amount,
+        currency: 'INR',
+        receipt: result.order.order_number,
+        notes: {
+          dealer_package_order_id: String(result.order.id),
+          order_number: result.order.order_number,
+          dealer_id: String(dealer.id),
+        },
+      });
+    } catch (rzpErr) {
+      // Clean up unpaid order if Razorpay order creation itself failed so dealer can retry cleanly
+      try {
+        await this.prisma.$transaction([
+          this.prisma.dealer_package_order.delete({ where: { id: result.order.id } }),
+          this.prisma.dealer_customer_vehicle.delete({ where: { id: result.vehicle.id } }),
+          this.prisma.dealer_customer.delete({ where: { id: result.customer.id } }),
+        ]);
+      } catch (cleanupErr) {
+        this.logger.error('Failed to rollback unpaid order after Razorpay error', cleanupErr);
+      }
+      throw rzpErr;
+    }
+
+    await this.prisma.dealer_package_payment.create({
+      data: {
+        dealer_package_order_id: result.order.id,
+        dealer_id: dealer.id,
+        gateway: 'razorpay',
+        razorpay_order_id: rzpOrder.id,
+        amount_paise: rzpOrder.amount,
+        amount,
+        currency: rzpOrder.currency,
+        status: PaymentTransactionStatus.Created,
+      },
+    });
+
+    return {
+      ...result.order,
+      razorpay: {
+        keyId: this.razorpayService.getKeyId(),
+        orderId: rzpOrder.id,
+        amount: rzpOrder.amount,
+        currency: rzpOrder.currency,
+        name: 'Towchen',
+        description: `${plan.name} (${effectiveSegment})`,
+        prefill: {
+          name: result.customer.customer_name,
+          email: result.customer.email_address,
+          contact: result.customer.customer_number,
+        },
+      },
+    };
+  }
+
+  /**
+   * Retries payment for an existing unpaid dealer package order without duplicating order/customer/vehicle.
+   */
+  async retryPaymentAsync(orderId: number, dealerId: number) {
+    const order = await this.prisma.dealer_package_order.findUnique({
+      where: { id: orderId },
+      include: {
+        customer: true,
+        vehicle: true,
+        payments: {
+          orderBy: { id: 'desc' },
+        },
+      },
+    });
+
+    if (!order) {
+      throw new NotFoundException(`Dealer package order #${orderId} not found.`);
+    }
+    if (order.dealer_id !== dealerId) {
+      throw new ForbiddenException('You do not have permission to pay for this package order.');
+    }
+    if (order.payment_status === PackagePaymentStatus.Completed) {
+      throw new BadRequestException('Payment for this package order is already completed.');
+    }
+    if (
+      order.status === DealerPackageStatus.Cancelled ||
+      order.status === DealerPackageStatus.Expired
+    ) {
+      throw new BadRequestException(`Cannot pay for an order with status '${order.status}'.`);
+    }
+
+    const expectedPaise = Math.round(Number(order.amount) * 100);
+    const reusablePayment = order.payments.find(
+      (p) =>
+        p.status === PaymentTransactionStatus.Created && p.amount_paise === expectedPaise,
+    );
+
+    let rzpOrderId: string;
+    let rzpAmount: number;
+    let rzpCurrency: string;
+
+    if (reusablePayment) {
+      rzpOrderId = reusablePayment.razorpay_order_id;
+      rzpAmount = reusablePayment.amount_paise;
+      rzpCurrency = reusablePayment.currency;
+    } else {
+      const attempt = order.payments.length + 1;
+      const rzpOrder = await this.razorpayService.createOrderAsync({
+        amountInr: order.amount,
+        currency: 'INR',
+        receipt: `${order.order_number}_R${attempt}`,
+        notes: {
+          dealer_package_order_id: String(order.id),
+          order_number: order.order_number,
+          dealer_id: String(order.dealer_id),
+        },
+      });
+
+      await this.prisma.dealer_package_payment.create({
+        data: {
+          dealer_package_order_id: order.id,
+          dealer_id: order.dealer_id,
+          gateway: 'razorpay',
+          razorpay_order_id: rzpOrder.id,
+          amount_paise: rzpOrder.amount,
+          amount: order.amount,
+          currency: rzpOrder.currency,
+          status: PaymentTransactionStatus.Created,
+        },
+      });
+
+      rzpOrderId = rzpOrder.id;
+      rzpAmount = rzpOrder.amount;
+      rzpCurrency = rzpOrder.currency;
+    }
+
+    return {
+      ...order,
+      razorpay: {
+        keyId: this.razorpayService.getKeyId(),
+        orderId: rzpOrderId,
+        amount: rzpAmount,
+        currency: rzpCurrency,
+        name: 'Towchen',
+        description: `${order.plan_name} (${order.car_segment})`,
+        prefill: {
+          name: order.customer.customer_name,
+          email: order.customer.email_address,
+          contact: order.customer.customer_number,
+        },
+      },
+    };
+  }
+
+  /**
+   * Idempotently finalizes a dealer package order payment (used by both /verify and Razorpay webhook).
+   */
+  async finalizePaymentAsync(params: {
+    razorpayOrderId: string;
+    razorpayPaymentId: string;
+    razorpaySignature?: string;
+    paymentMethod?: string;
+    webhookEventId?: string;
+    rawWebhookPayload?: unknown;
+    expectedDealerId?: number;
+  }) {
+    if (params.webhookEventId) {
+      const existingEvent = await this.prisma.dealer_package_payment.findUnique({
+        where: { webhook_event_id: params.webhookEventId },
+        include: { package_order: { include: { customer: true, vehicle: true } } },
+      });
+      if (existingEvent) {
+        return { order: existingEvent.package_order, alreadyProcessed: true };
+      }
+    }
+
+    const paymentRecord = await this.prisma.dealer_package_payment.findUnique({
+      where: { razorpay_order_id: params.razorpayOrderId },
+      include: {
+        package_order: {
+          include: {
+            customer: true,
+            vehicle: true,
+          },
+        },
+      },
+    });
+
+    if (!paymentRecord || !paymentRecord.package_order) {
+      throw new NotFoundException(
+        `Payment record for Razorpay order '${params.razorpayOrderId}' was not found.`,
+      );
+    }
+
+    const order = paymentRecord.package_order;
+
+    if (params.expectedDealerId && order.dealer_id !== params.expectedDealerId) {
+      throw new ForbiddenException('You do not have permission to verify this payment.');
+    }
+
+    const vehicle = order.vehicle;
+    const hasAllImages = Boolean(
+      vehicle?.image_front &&
+        vehicle?.image_rear &&
+        vehicle?.image_left &&
+        vehicle?.image_right &&
+        vehicle?.odometer_image &&
+        vehicle?.chassis_image,
+    );
+    const targetStatus = hasAllImages
+      ? DealerPackageStatus.Active
+      : DealerPackageStatus.PendingInspection;
+
+    const { transitionedCount } = await this.prisma.$transaction(async (tx) => {
+      const orderUpdate = await tx.dealer_package_order.updateMany({
+        where: {
+          id: order.id,
+          payment_status: { not: PackagePaymentStatus.Completed },
+        },
+        data: {
+          payment_status: PackagePaymentStatus.Completed,
+          status: targetStatus,
+        },
+      });
+
+      await tx.dealer_package_payment.updateMany({
+        where: {
+          id: paymentRecord.id,
+          status: { not: PaymentTransactionStatus.Captured },
+        },
+        data: {
+          status: PaymentTransactionStatus.Captured,
+          razorpay_payment_id: params.razorpayPaymentId,
+          ...(params.razorpaySignature ? { razorpay_signature: params.razorpaySignature } : {}),
+          ...(params.paymentMethod ? { payment_method: params.paymentMethod } : {}),
+          ...(params.webhookEventId ? { webhook_event_id: params.webhookEventId } : {}),
+          ...(params.rawWebhookPayload !== undefined
+            ? { raw_webhook_payload: params.rawWebhookPayload as Prisma.InputJsonValue }
+            : {}),
+          paid_at: new Date(),
+        },
+      });
+
+      return { transitionedCount: orderUpdate.count };
+    });
+
+    // Generate PDF certificate once payment is Completed (or if missing)
+    let finalOrder: any;
+    if (transitionedCount === 1 || !order.package_pdf_url) {
+      finalOrder = await this.generateAndSaveCertificatePdfAsync(order.id);
+    } else {
+      finalOrder = await this.prisma.dealer_package_order.findUnique({
+        where: { id: order.id },
+        include: { customer: true, vehicle: true },
+      });
+    }
+
+    return {
+      order: finalOrder,
+      alreadyProcessed: transitionedCount === 0,
+    };
+  }
+
+  /**
+   * Marks a payment attempt as failed (from Razorpay webhook payment.failed).
+   */
+  async markPaymentFailedAsync(params: {
+    razorpayOrderId: string;
+    razorpayPaymentId?: string;
+    failureCode?: string;
+    failureDescription?: string;
+    webhookEventId?: string;
+    rawWebhookPayload?: unknown;
+  }) {
+    const paymentRecord = await this.prisma.dealer_package_payment.findUnique({
+      where: { razorpay_order_id: params.razorpayOrderId },
+    });
+
+    if (!paymentRecord) {
+      this.logger.warn(`Webhook payment.failed for unknown razorpay_order_id: ${params.razorpayOrderId}`);
+      return { handled: false };
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.dealer_package_payment.updateMany({
+        where: {
+          id: paymentRecord.id,
+          status: { not: PaymentTransactionStatus.Captured },
+        },
+        data: {
+          status: PaymentTransactionStatus.Failed,
+          ...(params.razorpayPaymentId ? { razorpay_payment_id: params.razorpayPaymentId } : {}),
+          ...(params.failureCode ? { failure_code: params.failureCode } : {}),
+          ...(params.failureDescription ? { failure_description: params.failureDescription } : {}),
+          ...(params.webhookEventId ? { webhook_event_id: params.webhookEventId } : {}),
+          ...(params.rawWebhookPayload !== undefined
+            ? { raw_webhook_payload: params.rawWebhookPayload as Prisma.InputJsonValue }
+            : {}),
+        },
+      });
+
+      await tx.dealer_package_order.updateMany({
+        where: {
+          id: paymentRecord.dealer_package_order_id,
+          payment_status: { not: PackagePaymentStatus.Completed },
+        },
+        data: {
+          payment_status: PackagePaymentStatus.Failed,
+        },
+      });
+    });
+
+    return { handled: true };
+  }
+
+  /**
+   * Marks a payment & order as refunded (from Razorpay webhook refund.processed).
+   */
+  async markPaymentRefundedAsync(params: {
+    razorpayPaymentId: string;
+    webhookEventId?: string;
+    rawWebhookPayload?: unknown;
+  }) {
+    const paymentRecord = await this.prisma.dealer_package_payment.findUnique({
+      where: { razorpay_payment_id: params.razorpayPaymentId },
+    });
+
+    if (!paymentRecord) {
+      this.logger.warn(`Webhook refund.processed for unknown payment_id: ${params.razorpayPaymentId}`);
+      return { handled: false };
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.dealer_package_payment.update({
+        where: { id: paymentRecord.id },
+        data: {
+          status: PaymentTransactionStatus.Refunded,
+          ...(params.webhookEventId ? { webhook_event_id: params.webhookEventId } : {}),
+          ...(params.rawWebhookPayload !== undefined
+            ? { raw_webhook_payload: params.rawWebhookPayload as Prisma.InputJsonValue }
+            : {}),
+        },
+      });
+
+      await tx.dealer_package_order.update({
+        where: { id: paymentRecord.dealer_package_order_id },
+        data: {
+          payment_status: PackagePaymentStatus.Refunded,
+          status: DealerPackageStatus.Cancelled,
+        },
+      });
+    });
+
+    return { handled: true };
+  }
+
+  /**
+   * Generates and uploads the Package Certificate PDF for an order and persists package_pdf_url.
+   */
+  private async generateAndSaveCertificatePdfAsync(orderId: number) {
+    const order = await this.prisma.dealer_package_order.findUnique({
+      where: { id: orderId },
+      include: {
+        dealer: true,
+        customer: true,
+        vehicle: true,
+        package_plan: true,
+      },
+    });
+
+    if (!order) {
+      throw new NotFoundException(`Dealer package order #${orderId} not found.`);
+    }
+
     try {
       const fullAddress = [
-        result.customer.building,
-        result.customer.block,
-        result.customer.road,
-        result.customer.city,
-        result.customer.state,
-        result.customer.pincode,
+        order.customer.building,
+        order.customer.block,
+        order.customer.road,
+        order.customer.city,
+        order.customer.state,
+        order.customer.pincode,
       ]
         .filter(Boolean)
         .join(', ');
 
       const pdfBuffer = await this.pdfService.generateCertificatePdfAsync({
-        orderNumber: result.order.order_number,
-        planName: plan.name,
-        carSegment: result.order.car_segment,
-        amount: result.order.amount,
-        planPeriodMonths: result.order.plan_period_months,
-        incidentsAllowed: result.order.incidents_allowed,
-        distanceKmAllowed: result.order.distance_km_allowed,
-        hotelAccommodationAllowed: result.order.hotel_accommodation_allowed,
-        cabServiceAllowed: result.order.cab_service_allowed,
-        startDate: result.order.start_date,
-        expiryDate: result.order.expiry_date,
-        paymentStatus: result.order.payment_status,
-        status: result.order.status,
+        orderNumber: order.order_number,
+        planName: order.plan_name,
+        carSegment: order.car_segment,
+        amount: order.amount,
+        planPeriodMonths: order.plan_period_months,
+        incidentsAllowed: order.incidents_allowed,
+        distanceKmAllowed: order.distance_km_allowed,
+        hotelAccommodationAllowed: order.hotel_accommodation_allowed,
+        cabServiceAllowed: order.cab_service_allowed,
+        startDate: order.start_date,
+        expiryDate: order.expiry_date,
+        paymentStatus: order.payment_status,
+        status: order.status,
         dealer: {
-          formatedId: dealer.formated_id,
-          name: dealer.name,
-          number: dealer.number,
-          email: dealer.email,
-          residentialAddress: dealer.residential_address,
+          formatedId: order.dealer.formated_id,
+          name: order.dealer.name,
+          number: order.dealer.number,
+          email: order.dealer.email,
+          residentialAddress: order.dealer.residential_address,
         },
         customer: {
-          customerName: result.customer.customer_name,
-          customerNumber: result.customer.customer_number,
-          alternativeNumber: result.customer.alternative_number,
-          emailAddress: result.customer.email_address,
+          customerName: order.customer.customer_name,
+          customerNumber: order.customer.customer_number,
+          alternativeNumber: order.customer.alternative_number,
+          emailAddress: order.customer.email_address,
           residentialAddress: fullAddress,
-          gstNumber: result.customer.gst_number,
+          gstNumber: order.customer.gst_number,
         },
         vehicle: {
-          regNumber: result.vehicle.vehicle_reg_number,
-          make: result.vehicle.vehicle_make,
-          model: result.vehicle.vehicle_model,
-          fuelType: result.vehicle.vehicle_fuel_type,
-          transmissionType: result.vehicle.transmission_type,
-          registrationYear: result.vehicle.registration_year,
-          chassisNumber: result.vehicle.chassis_number,
-          odometerReading: result.vehicle.current_odometer_reading,
-          carSegment: result.vehicle.car_segment,
+          regNumber: order.vehicle.vehicle_reg_number,
+          make: order.vehicle.vehicle_make,
+          model: order.vehicle.vehicle_model,
+          fuelType: order.vehicle.vehicle_fuel_type,
+          transmissionType: order.vehicle.transmission_type,
+          registrationYear: order.vehicle.registration_year,
+          chassisNumber: order.vehicle.chassis_number,
+          odometerReading: order.vehicle.current_odometer_reading,
+          carSegment: order.vehicle.car_segment,
           images: {
-            front: result.vehicle.image_front,
-            rear: result.vehicle.image_rear,
-            left: result.vehicle.image_left,
-            right: result.vehicle.image_right,
-            odometer: result.vehicle.odometer_image,
-            chassis: result.vehicle.chassis_image,
-            rcFront: result.vehicle.rc_front_image,
-            rcBack: result.vehicle.rc_back_image,
+            front: order.vehicle.image_front,
+            rear: order.vehicle.image_rear,
+            left: order.vehicle.image_left,
+            right: order.vehicle.image_right,
+            odometer: order.vehicle.odometer_image,
+            chassis: order.vehicle.chassis_image,
+            rcFront: order.vehicle.rc_front_image,
+            rcBack: order.vehicle.rc_back_image,
           },
         },
       });
 
-      // Upload PDF to cloud storage
       const uploadedPdf = await this.storageService.uploadFileAsync({
         buffer: pdfBuffer,
-        originalName: `${result.order.order_number}.pdf`,
+        originalName: `${order.order_number}.pdf`,
         mimeType: 'application/pdf',
         size: pdfBuffer.length,
         folderPath: 'dealer/package_certificates',
       });
 
-      // Update package_pdf_url on order
-      const updatedOrder = await this.prisma.dealer_package_order.update({
-        where: { id: result.order.id },
+      return await this.prisma.dealer_package_order.update({
+        where: { id: order.id },
         data: { package_pdf_url: uploadedPdf.url },
         include: {
           customer: true,
           vehicle: true,
         },
       });
-
-      return updatedOrder;
     } catch (pdfErr) {
       this.logger.error('Failed to generate or upload PDF certificate', pdfErr);
-      return result.order;
+      return order;
     }
   }
 
@@ -1012,6 +1378,16 @@ export class DealerPackageOrderService {
       throw new ForbiddenException('You do not have permission to update this package order.');
     }
 
+    if (
+      order.status === DealerPackageStatus.PendingPayment ||
+      order.payment_status === PackagePaymentStatus.Pending ||
+      order.payment_status === PackagePaymentStatus.Failed
+    ) {
+      throw new BadRequestException(
+        'Package payment must be completed before uploading inspection photos.',
+      );
+    }
+
     const uploadFile = async (file: Express.Multer.File | undefined, tag: string) => {
       if (!file) return null;
       const result = await this.storageService.uploadFileAsync({
@@ -1206,6 +1582,16 @@ export class DealerPackageOrderService {
       throw new NotFoundException('Dealer package order not found.');
     }
 
+    if (
+      order.status === DealerPackageStatus.PendingPayment ||
+      order.payment_status === PackagePaymentStatus.Pending ||
+      order.payment_status === PackagePaymentStatus.Failed
+    ) {
+      throw new BadRequestException(
+        'Package payment must be completed before generating a customer inspection link.',
+      );
+    }
+
     // Expire/revoke any previous unsubmitted links for this package order
     await (this.prisma as any).dealer_package_inspection_link.updateMany({
       where: {
@@ -1269,6 +1655,16 @@ export class DealerPackageOrderService {
       throw new NotFoundException('Dealer package order not found.');
     }
 
+    if (
+      order.status === DealerPackageStatus.PendingPayment ||
+      order.payment_status === PackagePaymentStatus.Pending ||
+      order.payment_status === PackagePaymentStatus.Failed
+    ) {
+      throw new BadRequestException(
+        'Package payment must be completed before generating a customer inspection link.',
+      );
+    }
+
     const link = await (this.prisma as any).dealer_package_inspection_link.findFirst({
       where: {
         id: linkId,
@@ -1310,6 +1706,16 @@ export class DealerPackageOrderService {
 
     if (!order) {
       throw new NotFoundException('Dealer package order not found.');
+    }
+
+    if (
+      order.status === DealerPackageStatus.PendingPayment ||
+      order.payment_status === PackagePaymentStatus.Pending ||
+      order.payment_status === PackagePaymentStatus.Failed
+    ) {
+      throw new BadRequestException(
+        'Package payment must be completed before generating a customer inspection link.',
+      );
     }
 
     const links = await (this.prisma as any).dealer_package_inspection_link.findMany({
@@ -1377,6 +1783,16 @@ export class DealerPackageOrderService {
 
     if (!order) {
       throw new NotFoundException('Dealer package order not found.');
+    }
+
+    if (
+      order.status === DealerPackageStatus.PendingPayment ||
+      order.payment_status === PackagePaymentStatus.Pending ||
+      order.payment_status === PackagePaymentStatus.Failed
+    ) {
+      throw new BadRequestException(
+        'Package payment must be completed before generating a customer inspection link.',
+      );
     }
 
     const latestLink = await (this.prisma as any).dealer_package_inspection_link.findFirst({

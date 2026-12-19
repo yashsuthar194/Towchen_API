@@ -9,6 +9,7 @@ import { StorageConfig } from './namespaces/storage.config';
 import { VerificationConfig } from './namespaces/verification.config';
 import { MapsConfig } from './namespaces/maps.config';
 import { CashfreeConfig } from './namespaces/cashfree.config';
+import { RazorpayConfig } from './namespaces/razorpay.config';
 
 /**
  * Type-safe configuration service providing access to all config namespaces.
@@ -84,6 +85,13 @@ export class TypedConfigService {
    */
   get cashfree(): CashfreeConfig {
     return this.config.get<CashfreeConfig>('cashfree')!;
+  }
+
+  /**
+   * Get Razorpay configuration
+   */
+  get razorpay(): RazorpayConfig {
+    return this.config.get<RazorpayConfig>('razorpay')!;
   }
 }
 

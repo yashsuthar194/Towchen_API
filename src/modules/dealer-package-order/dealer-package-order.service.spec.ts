@@ -15,6 +15,7 @@ import { DealerPackageOrderService } from './dealer-package-order.service';
 import { PrismaService } from 'src/core/prisma/prisma.service';
 import { PackagePdfService } from './services/package-pdf.service';
 import { StorageService } from 'src/services/storage/storage.service';
+import { RazorpayService } from 'src/services/razorpay/razorpay.service';
 
 describe('DealerPackageOrderService - Contracts & Prefill Tests', () => {
   let service: DealerPackageOrderService;
@@ -44,6 +45,10 @@ describe('DealerPackageOrderService - Contracts & Prefill Tests', () => {
 
   const mockPdf = { generateCertificatePdfAsync: jest.fn() };
   const mockStorage = { uploadFileAsync: jest.fn() };
+  const mockRazorpay = {
+    getKeyId: jest.fn(() => 'rzp_test_mock'),
+    createOrderAsync: jest.fn(),
+  };
 
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
@@ -52,6 +57,7 @@ describe('DealerPackageOrderService - Contracts & Prefill Tests', () => {
         { provide: PrismaService, useValue: mockPrisma },
         { provide: PackagePdfService, useValue: mockPdf },
         { provide: StorageService, useValue: mockStorage },
+        { provide: RazorpayService, useValue: mockRazorpay },
       ],
     }).compile();
 

@@ -254,8 +254,23 @@ export class DealerPackageOrderController {
     );
 
     return ResponseDto.created(
-      'Dealer package order created and certificate generated successfully',
+      'Dealer package order created and Razorpay payment initiated',
       order as any,
+    );
+  }
+
+  @Post(':id/retry-payment')
+  @ApiBearerAuth('JWT-auth')
+  @UseGuards(JwtAuthGuard, DealerGuard)
+  @ApiOperation({
+    summary: 'Retry or resume Razorpay payment for an unpaid dealer package order',
+  })
+  async retryPayment(@Param('id', ParseIntPipe) id: number) {
+    const dealerId = this.callerService.getUserId();
+    const result = await this.orderService.retryPaymentAsync(id, dealerId);
+    return ResponseDto.retrieved(
+      'Razorpay payment order ready for retry',
+      result as any,
     );
   }
 

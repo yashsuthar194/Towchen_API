@@ -319,6 +319,7 @@ model dealer {
 
   dealer_customers      dealer_customer[]
   dealer_package_orders dealer_package_order[]
+  dealer_package_payments dealer_package_payment[]
   admin_package_orders  admin_package_order[]
   inspection_links      dealer_package_inspection_link[]
   vehicle_rc_requests   vehicle_rc_request[]
@@ -1351,16 +1352,28 @@ enum TransmissionType {
 }
 
 enum PackagePaymentStatus {
+  Pending
   PendingInternalSettlement
   Completed
+  Failed
+  Refunded
   Waived
 }
 
 enum DealerPackageStatus {
+  PendingPayment
   Active
   PendingInspection
   Expired
   Cancelled
+}
+
+enum PaymentTransactionStatus {
+  Created
+  Authorized
+  Captured
+  Failed
+  Refunded
 }
 
 enum DealerPayoutStatus {
@@ -1516,6 +1529,7 @@ model dealer_package_order {
   payout_request       dealer_payout_request?    @relation(fields: [payout_request_id], references: [id], onDelete: SetNull)
   admin_package_orders admin_package_order[]
   inspection_links     dealer_package_inspection_link[]
+  payments             dealer_package_payment[]
 
   @@index([dealer_id])
   @@index([dealer_customer_id])
@@ -1524,6 +1538,35 @@ model dealer_package_order {
   @@index([formated_id])
   @@index([payout_status])
   @@index([payout_request_id])
+}
+
+model dealer_package_payment {
+  id                      Int                      @id @default(autoincrement())
+  dealer_package_order_id Int
+  dealer_id               Int
+  gateway                 String                   @default("razorpay") @db.VarChar(50)
+  razorpay_order_id       String                   @unique @db.VarChar(100)
+  razorpay_payment_id     String?                  @unique @db.VarChar(100)
+  razorpay_signature      String?                  @db.VarChar(255)
+  amount_paise            Int
+  amount                  Float
+  currency                String                   @default("INR") @db.VarChar(10)
+  status                  PaymentTransactionStatus @default(Created)
+  payment_method          String?                  @db.VarChar(50)
+  failure_code            String?                  @db.VarChar(100)
+  failure_description     String?                  @db.Text
+  webhook_event_id        String?                  @unique @db.VarChar(150)
+  raw_webhook_payload     Json?
+  paid_at                 DateTime?
+  created_at              DateTime                 @default(now())
+  updated_at              DateTime                 @updatedAt
+
+  package_order dealer_package_order @relation(fields: [dealer_package_order_id], references: [id], onDelete: Cascade)
+  dealer        dealer               @relation(fields: [dealer_id], references: [id])
+
+  @@index([dealer_package_order_id])
+  @@index([dealer_id])
+  @@index([status])
 }
 
 model dealer_payout_request {

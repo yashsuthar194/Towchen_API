@@ -6,6 +6,7 @@ import { JwtConfig } from '../namespaces/jwt.config';
 import { StorageConfig } from '../namespaces/storage.config';
 import { MapsConfig } from '../namespaces/maps.config';
 import { CashfreeConfig } from '../namespaces/cashfree.config';
+import { RazorpayConfig } from '../namespaces/razorpay.config';
 
 /**
  * Unified environment validation using all config classes.
@@ -23,4 +24,5 @@ export const validateEnv = validateEnvironment([
   StorageConfig,
   MapsConfig,
   CashfreeConfig,
+  RazorpayConfig,
 ]);

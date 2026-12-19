@@ -40,6 +40,8 @@ import { ContactModule } from './modules/contact/contact.module';
 import { AdminPackageOrderModule } from './modules/admin-package-order/admin-package-order.module';
 import { DisputeModule } from './modules/dispute/dispute.module';
 import { CashfreeModule } from './services/cashfree/cashfree.module';
+import { RazorpayModule } from './services/razorpay/razorpay.module';
+import { PaymentsModule } from './modules/payments/payments.module';
 @Module({
   imports: [
     ScheduleModule.forRoot(), // Global scheduler — must be here, not in feature modules
@@ -81,6 +83,8 @@ import { CashfreeModule } from './services/cashfree/cashfree.module';
     AdminPackageOrderModule,
     DisputeModule,
     CashfreeModule,
+    RazorpayModule,
+    PaymentsModule,
   ],
   controllers: [AppController],
   providers: [AppService],
