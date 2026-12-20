@@ -457,12 +457,12 @@ describe('ConsentService', () => {
 
       const result = await service.getAuditLogs(1);
       expect(result).toEqual([
-        { ...mockLogs[0], performed_by_name: 'Bony Breakdown' },
-        { ...mockLogs[1], performed_by_name: 'Vijay Rajput' },
+        { ...mockLogs[0], title: 'Consent Submitted', performed_by_name: 'Bony Breakdown' },
+        { ...mockLogs[1], title: 'Consent Approved', performed_by_name: 'Vijay Rajput' },
       ]);
       expect(prisma.consent_audit_log.findMany).toHaveBeenCalledWith({
         where: { consent_request_id: 1 },
-        orderBy: { created_at: 'asc' },
+        orderBy: [{ created_at: 'asc' }, { id: 'asc' }],
       });
     });
 

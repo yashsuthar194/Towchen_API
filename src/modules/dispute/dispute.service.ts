@@ -26,6 +26,10 @@ import {
   normalizePagination,
   parseSearchNumericId,
 } from 'src/core/utils/query-filter.util';
+import {
+  DISPUTE_ACTION_TITLES,
+  formatAuditRemarks,
+} from 'src/core/utils/audit-log.util';
 import { CreateDisputeDto } from './dto/create-dispute.dto';
 import { ResolveDisputeDto } from './dto/resolve-dispute.dto';
 import { VerifyDisputeDto } from './dto/verify-dispute.dto';
@@ -231,7 +235,12 @@ export class DisputeService {
           actor_dispute_role: null,
           claimed_amount: dto.claimed_amount,
           resolved_amount: null,
-          remarks: dto.description?.trim() || 'Dispute submitted by vendor.',
+          title: DISPUTE_ACTION_TITLES[DisputeAction.Submit],
+          remarks: formatAuditRemarks(
+            DisputeAction.Submit,
+            dto.description,
+            'Dispute submitted by vendor.',
+          ),
           metadata: {
             order_id: order.id,
             order_formated_id: order.formated_id,
@@ -270,7 +279,12 @@ export class DisputeService {
   // STEP 2: RESOLUTION (Role: Resolver)
   // ─────────────────────────────────────────────────────────────────────────
 
-  async resolve(id: number, dto: ResolveDisputeDto, caller: JwtPayload) {
+  async resolve(
+    id: number,
+    dto: ResolveDisputeDto,
+    caller: JwtPayload,
+    file?: Express.Multer.File,
+  ) {
     await this.verifyCallerDisputeRole(caller, DisputeRole.Resolver);
 
     const dispute = await this.prisma.dispute_request.findUnique({
@@ -299,6 +313,18 @@ export class DisputeService {
       );
     }
 
+    let uploadedFileUrl: string | null = null;
+    if (file?.buffer && file.buffer.length > 0) {
+      const uploaded = await this.storageService.uploadFileAsync({
+        buffer: file.buffer,
+        originalName: file.originalname,
+        mimeType: file.mimetype,
+        size: file.size,
+        folderPath: `disputes/audit-files/${randomUUID()}`,
+      });
+      uploadedFileUrl = uploaded.url;
+    }
+
     return this.prisma.$transaction(async (tx) => {
       const updated = await tx.dispute_request.update({
         where: { id },
@@ -321,9 +347,13 @@ export class DisputeService {
           actor_dispute_role: DisputeRole.Resolver,
           claimed_amount: dispute.claimed_amount,
           resolved_amount: resolvedAmount,
-          remarks:
-            dto.remarks?.trim() ||
+          title: DISPUTE_ACTION_TITLES[DisputeAction.Resolve],
+          remarks: formatAuditRemarks(
+            DisputeAction.Resolve,
+            dto.remarks,
             `Dispute evaluated by Resolver. Resolved amount set to ₹${resolvedAmount} (claimed: ₹${dispute.claimed_amount}).`,
+          ),
+          file: uploadedFileUrl,
         },
       });
 
@@ -403,9 +433,12 @@ export class DisputeService {
           actor_dispute_role: DisputeRole.Verifier,
           claimed_amount: dispute.claimed_amount,
           resolved_amount: dispute.resolved_amount,
-          remarks:
-            dto.remarks?.trim() ||
+          title: DISPUTE_ACTION_TITLES[DisputeAction.Verify],
+          remarks: formatAuditRemarks(
+            DisputeAction.Verify,
+            dto.remarks,
             `Dispute verified at Step 3. Resolved amount ₹${dispute.resolved_amount ?? 0} cleared for finalization.`,
+          ),
         },
       });
 
@@ -478,7 +511,8 @@ export class DisputeService {
           actor_dispute_role: DisputeRole.Verifier,
           claimed_amount: dispute.claimed_amount,
           resolved_amount: dispute.resolved_amount,
-          remarks: dto.remarks.trim(),
+          title: DISPUTE_ACTION_TITLES[DisputeAction.SendBack],
+          remarks: formatAuditRemarks(DisputeAction.SendBack, dto.remarks),
         },
       });
 
@@ -562,11 +596,14 @@ export class DisputeService {
           actor_dispute_role: DisputeRole.Finalizer,
           claimed_amount: dispute.claimed_amount,
           resolved_amount: dispute.resolved_amount,
-          remarks:
-            dto.remarks?.trim() ||
-            (isZeroRejection
+          title: DISPUTE_ACTION_TITLES[DisputeAction.Finalize],
+          remarks: formatAuditRemarks(
+            DisputeAction.Finalize,
+            dto.remarks,
+            isZeroRejection
               ? 'Dispute finalized at Step 4 with ₹0 approved amount (Rejected).'
-              : 'Dispute finalized at Step 4. Permission Granted. Final dispute amount resolved.'),
+              : 'Dispute finalized at Step 4. Permission Granted. Final dispute amount resolved.',
+          ),
         },
       });
 
@@ -651,7 +688,8 @@ export class DisputeService {
           actor_dispute_role: requiredRole,
           claimed_amount: dispute.claimed_amount,
           resolved_amount: dispute.resolved_amount,
-          remarks: dto.remarks.trim(),
+          title: DISPUTE_ACTION_TITLES[DisputeAction.Reject],
+          remarks: formatAuditRemarks(DisputeAction.Reject, dto.remarks),
         },
       });
 
@@ -834,7 +872,7 @@ export class DisputeService {
 
     const logs = await this.prisma.dispute_audit_log.findMany({
       where: { dispute_request_id: id },
-      orderBy: { created_at: 'asc' },
+      orderBy: [{ created_at: 'asc' }, { id: 'asc' }],
     });
 
     const adminIds = [
@@ -854,24 +892,20 @@ export class DisputeService {
         : [];
     const adminNameMap = new Map(admins.map((a) => [a.id, a.name]));
 
-    const actionHeadings: Record<string, string> = {
-      [DisputeAction.Submit]: 'Dispute Submitted',
-      [DisputeAction.Resolve]: 'Dispute Resolved',
-      [DisputeAction.Verify]: 'Dispute Verified',
-      [DisputeAction.Finalize]: 'Dispute Finalized',
-      [DisputeAction.Reject]: 'Dispute Rejected',
-      [DisputeAction.SendBack]: 'Returned to Resolver',
-    };
-
-    return logs.map((log) => ({
-      ...log,
-      dispute_type: dispute.dispute_type,
-      heading: actionHeadings[log.action] ?? log.action,
-      performed_by_name:
-        log.performed_by_role !== 'Vendor'
-          ? (adminNameMap.get(log.performed_by_id) ?? null)
-          : null,
-      description: dispute.description ?? null,
-    }));
+    return logs.map((log) => {
+      const resolvedTitle =
+        log.title ?? DISPUTE_ACTION_TITLES[log.action] ?? log.action;
+      return {
+        ...log,
+        dispute_type: dispute.dispute_type,
+        title: resolvedTitle,
+        heading: resolvedTitle,
+        performed_by_name:
+          log.performed_by_role !== 'Vendor'
+            ? (adminNameMap.get(log.performed_by_id) ?? null)
+            : null,
+        description: dispute.description ?? null,
+      };
+    });
   }
 }

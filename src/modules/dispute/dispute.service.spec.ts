@@ -252,8 +252,15 @@ describe('DisputeService', () => {
         1,
         { resolved_amount: 500.0, remarks: 'Valid toll receipt' },
         resolverAdmin,
+        {
+          buffer: Buffer.from('proof'),
+          originalname: 'resolution.pdf',
+          mimetype: 'application/pdf',
+          size: 5,
+        } as Express.Multer.File,
       );
       expect(result.status).toBe(DisputeStatus.PendingVerification);
+      expect(storageService.uploadFileAsync).toHaveBeenCalledTimes(1);
       expect(prisma.dispute_audit_log.create).toHaveBeenCalledWith(
         expect.objectContaining({
           data: expect.objectContaining({
@@ -261,6 +268,49 @@ describe('DisputeService', () => {
             step: DisputeStep.Resolution,
             previous_status: DisputeStatus.PendingResolution,
             new_status: DisputeStatus.PendingVerification,
+            title: 'Dispute Resolved',
+            remarks: 'Resolve: Valid toll receipt',
+            file: 'https://s3.amazonaws.com/towchen-bucket/disputes/toll_proof.jpg',
+          }),
+        }),
+      );
+    });
+
+    it('should resolve without uploading when optional file is omitted or empty', async () => {
+      prisma.admin.findUnique.mockResolvedValue({
+        id: 201,
+        is_deleted: false,
+        dispute_roles: [DisputeRole.Resolver],
+      });
+
+      prisma.dispute_request.findUnique.mockResolvedValue({
+        id: 1,
+        formated_id: 'DSP0000001',
+        status: DisputeStatus.PendingResolution,
+        current_step: DisputeStep.Resolution,
+        claimed_amount: 500.0,
+        resolved_amount: 500.0,
+      });
+
+      prisma.dispute_request.update.mockResolvedValue({
+        id: 1,
+        status: DisputeStatus.PendingVerification,
+        current_step: DisputeStep.Verification,
+      });
+
+      const result = await service.resolve(
+        1,
+        { resolved_amount: 400.0 },
+        resolverAdmin,
+      );
+
+      expect(result.status).toBe(DisputeStatus.PendingVerification);
+      expect(storageService.uploadFileAsync).not.toHaveBeenCalled();
+      expect(prisma.dispute_audit_log.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            action: DisputeAction.Resolve,
+            file: null,
           }),
         }),
       );
@@ -462,7 +512,8 @@ describe('DisputeService', () => {
           data: expect.objectContaining({
             action: DisputeAction.Reject,
             new_status: DisputeStatus.Terminated,
-            remarks: 'Fake receipt uploaded',
+            title: 'Dispute Rejected',
+            remarks: 'Reject: Fake receipt uploaded',
           }),
         }),
       );

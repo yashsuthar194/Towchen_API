@@ -42,8 +42,17 @@ export class DisputeAuditLogResponseDto {
   @ApiPropertyOptional({ example: 350.0 })
   resolved_amount?: number;
 
-  @ApiPropertyOptional({ example: 'Toll receipt verified.' })
+  @ApiPropertyOptional({ nullable: true, example: 'Dispute Verified' })
+  title?: string | null;
+
+  @ApiPropertyOptional({ example: 'Verify: Toll receipt verified.' })
   remarks?: string;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    example: 'https://s3.amazonaws.com/towchen-bucket/disputes/audit-files/doc.pdf',
+  })
+  file?: string | null;
 
   @ApiProperty({ example: '2026-11-13T19:00:00.000Z' })
   created_at: Date;

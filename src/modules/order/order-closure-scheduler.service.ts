@@ -2,6 +2,10 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { PrismaService } from 'src/core/prisma/prisma.service';
 import {
+  CONSENT_ACTION_TITLES,
+  formatAuditRemarks,
+} from 'src/core/utils/audit-log.util';
+import {
   OrderStatus,
   DisputeStatus,
   ConsentEntityType,
@@ -217,8 +221,11 @@ export class OrderClosureSchedulerService {
               performed_by_id: adminId,
               performed_by_role: 'System',
               actor_consent_role: ConsentRole.Approver,
-              remarks:
+              title: CONSENT_ACTION_TITLES[ConsentAction.Submit],
+              remarks: formatAuditRemarks(
+                ConsentAction.Submit,
                 '24-hour dispute window elapsed. Automated Order Closure consent request created in CMS.',
+              ),
               metadata: {
                 order_id: order.id,
                 order_formated_id: order.formated_id,

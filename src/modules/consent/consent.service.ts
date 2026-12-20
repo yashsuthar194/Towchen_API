@@ -23,6 +23,10 @@ import {
   DealerPayoutStatus,
 } from '@prisma/client';
 import { PrismaService } from 'src/core/prisma/prisma.service';
+import {
+  CONSENT_ACTION_TITLES,
+  formatAuditRemarks,
+} from 'src/core/utils/audit-log.util';
 import { JwtPayload } from 'src/services/jwt/interfaces/jwt-payload.interface';
 import { CreateOrderEditConsentDto } from './dto/create-order-edit-consent.dto';
 import { CreateConsentDto } from './dto/create-consent.dto';
@@ -485,7 +489,11 @@ export class ConsentService {
           performed_by_id: caller.id,
           performed_by_role: caller.type,
           actor_consent_role: ConsentRole.Approver,
-          remarks: `Consent request created and submitted for ${dto.consent_type} (Step 2 Approval).`,
+          title: CONSENT_ACTION_TITLES[ConsentAction.Submit],
+          remarks: formatAuditRemarks(
+            ConsentAction.Submit,
+            `Consent request created and submitted for ${dto.consent_type} (Step 2 Approval).`,
+          ),
         },
       });
 
@@ -635,9 +643,12 @@ export class ConsentService {
           performed_by_id: caller.id,
           performed_by_role: caller.type,
           actor_consent_role: ConsentRole.Approver,
-          remarks:
-            dto.remarks?.trim() ||
+          title: CONSENT_ACTION_TITLES[ConsentAction.Approve],
+          remarks: formatAuditRemarks(
+            ConsentAction.Approve,
+            dto.remarks,
             'Consent approved at Step 2. Advanced to Step 3 (Verification).',
+          ),
         },
       });
 
@@ -716,9 +727,12 @@ export class ConsentService {
           performed_by_id: caller.id,
           performed_by_role: caller.type,
           actor_consent_role: ConsentRole.Verifier,
-          remarks:
-            dto.remarks?.trim() ||
+          title: CONSENT_ACTION_TITLES[ConsentAction.Verify],
+          remarks: formatAuditRemarks(
+            ConsentAction.Verify,
+            dto.remarks,
             'Consent verified at Step 3. Advanced to Step 4 (Finalization).',
+          ),
         },
       });
 
@@ -798,9 +812,12 @@ export class ConsentService {
           performed_by_id: caller.id,
           performed_by_role: caller.type,
           actor_consent_role: ConsentRole.Finalizer,
-          remarks:
-            dto.remarks?.trim() ||
+          title: CONSENT_ACTION_TITLES[ConsentAction.Finalize],
+          remarks: formatAuditRemarks(
+            ConsentAction.Finalize,
+            dto.remarks,
             'Consent finalized at Step 4. Permission Granted. Executing changes.',
+          ),
         },
       });
 
@@ -889,7 +906,8 @@ export class ConsentService {
           performed_by_id: caller.id,
           performed_by_role: caller.type,
           actor_consent_role: actorRole,
-          remarks: trimmedReason,
+          title: CONSENT_ACTION_TITLES[ConsentAction.Reject],
+          remarks: formatAuditRemarks(ConsentAction.Reject, trimmedReason),
         },
       });
 
@@ -1089,7 +1107,7 @@ export class ConsentService {
 
     const logs = await this.prisma.consent_audit_log.findMany({
       where: { consent_request_id: id },
-      orderBy: { created_at: 'asc' },
+      orderBy: [{ created_at: 'asc' }, { id: 'asc' }],
     });
 
     const adminIds = Array.from(
@@ -1138,6 +1156,7 @@ export class ConsentService {
       }
       return {
         ...log,
+        title: log.title ?? CONSENT_ACTION_TITLES[log.action] ?? log.action,
         performed_by_name: performedByName,
       };
     });

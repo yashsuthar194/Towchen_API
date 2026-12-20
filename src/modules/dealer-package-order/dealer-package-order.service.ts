@@ -8,6 +8,10 @@ import {
   Logger,
 } from '@nestjs/common';
 import { PrismaService } from 'src/core/prisma/prisma.service';
+import {
+  CONSENT_ACTION_TITLES,
+  formatAuditRemarks,
+} from 'src/core/utils/audit-log.util';
 import { StorageService } from 'src/services/storage/storage.service';
 import { RazorpayService } from 'src/services/razorpay/razorpay.service';
 import { PackagePdfService } from './services/package-pdf.service';
@@ -2190,7 +2194,11 @@ export class DealerPackageOrderService {
           performed_by_id: dealerId,
           performed_by_role: Role.Dealer,
           actor_consent_role: ConsentRole.Approver,
-          remarks: `Dealer payout request #${payoutRequest.id} submitted for ${orders.length} package(s) totaling ₹${totalAmount}.`,
+          title: CONSENT_ACTION_TITLES[ConsentAction.Submit],
+          remarks: formatAuditRemarks(
+            ConsentAction.Submit,
+            `Dealer payout request #${payoutRequest.id} submitted for ${orders.length} package(s) totaling ₹${totalAmount}.`,
+          ),
         },
       });
 

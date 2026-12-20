@@ -1774,6 +1774,7 @@ model consent_audit_log {
   performed_by_id    Int
   performed_by_role  String        @db.VarChar(50)
   actor_consent_role ConsentRole
+  title              String?       @db.VarChar(255)
   remarks            String?       @db.Text
   metadata           Json?
   created_at         DateTime      @default(now())
@@ -1914,7 +1915,9 @@ model dispute_audit_log {
   actor_dispute_role DisputeRole?
   claimed_amount     Float?
   resolved_amount    Float?
+  title              String?       @db.VarChar(255)
   remarks            String?       @db.Text
+  file               String?       @db.Text
   metadata           Json?
   created_at         DateTime      @default(now())
 

@@ -8,17 +8,19 @@ import {
   ParseIntPipe,
   UseGuards,
   UseInterceptors,
+  UploadedFile,
   UploadedFiles,
   HttpCode,
   HttpStatus,
 } from '@nestjs/common';
-import { FilesInterceptor } from '@nestjs/platform-express';
+import { FileInterceptor, FilesInterceptor } from '@nestjs/platform-express';
 import {
   ApiTags,
   ApiOperation,
   ApiBearerAuth,
   ApiParam,
   ApiConsumes,
+  ApiBody,
 } from '@nestjs/swagger';
 import { DisputeService } from './dispute.service';
 import { CreateDisputeDto } from './dto/create-dispute.dto';
@@ -112,6 +114,8 @@ export class DisputeController {
 
   @Post(':id/resolve')
   @RequireDisputeRole(DisputeRole.Resolver)
+  @ApiConsumes('multipart/form-data')
+  @UseInterceptors(FileInterceptor('file'))
   @ApiOperation({
     summary: 'Step 2: Resolve a dispute request (Role: Resolver)',
     description:
@@ -119,13 +123,37 @@ export class DisputeController {
       '**Required Role:** Resolver (or SuperAdmin).',
   })
   @ApiParam({ name: 'id', description: 'Numeric ID of the dispute request', example: 1 })
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['resolved_amount'],
+      properties: {
+        resolved_amount: {
+          type: 'number',
+          example: 350,
+          description: 'Approved payable amount set by the Resolver Admin',
+        },
+        remarks: {
+          type: 'string',
+          example: '₹150 deducted for duplicate return-toll entry.',
+          description: 'Resolver notes explaining approval, partial deduction, or rejection',
+        },
+        file: {
+          type: 'string',
+          format: 'binary',
+          description: 'Optional supporting file uploaded to cloud storage',
+        },
+      },
+    },
+  })
   @ApiResponseDto(DisputeResponseDto, false, 200)
   async resolve(
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: ResolveDisputeDto,
+    @UploadedFile() file?: Express.Multer.File,
   ): Promise<ResponseDto<any>> {
     const caller = this.callerService.getCaller();
-    const result = await this.disputeService.resolve(id, dto, caller);
+    const result = await this.disputeService.resolve(id, dto, caller, file);
     return ResponseDto.success(
       'Dispute resolved by Resolver. Advanced to Step 3 (Verification).',
       result,

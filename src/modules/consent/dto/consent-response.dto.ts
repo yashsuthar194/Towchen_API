@@ -45,7 +45,10 @@ export class ConsentAuditLogResponseDto {
   @ApiProperty({ enum: ConsentRole, example: ConsentRole.Approver })
   actor_consent_role: ConsentRole;
 
-  @ApiPropertyOptional({ example: 'Verified discount calculation.' })
+  @ApiPropertyOptional({ nullable: true, example: 'Consent Approved' })
+  title?: string | null;
+
+  @ApiPropertyOptional({ example: 'Approve: Verified discount calculation.' })
   remarks?: string;
 
   @ApiPropertyOptional({ example: { ip: '127.0.0.1' } })
