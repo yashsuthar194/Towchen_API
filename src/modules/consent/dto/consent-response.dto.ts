@@ -123,6 +123,14 @@ export class ConsentResponseDto {
   action?: ConsentAction | null;
 
   @ApiPropertyOptional({
+    enum: ConsentStatus,
+    nullable: true,
+    description: 'Status in which this consent was last rejected, or null if never rejected',
+    example: ConsentStatus.PendingFinalization,
+  })
+  current_reject?: ConsentStatus | null;
+
+  @ApiPropertyOptional({
     nullable: true,
     description: 'Name of the last Admin/SuperAdmin who performed an action on this consent',
     example: 'Vijay Rajput',

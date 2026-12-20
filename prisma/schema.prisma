@@ -1695,6 +1695,8 @@ enum ConsentStep {
   Approval
   Verification
   Finalization
+  Completed
+  Terminated
 }
 
 enum ConsentAction {
@@ -1858,6 +1860,8 @@ enum DisputeStep {
   Resolution
   Verification
   Finalization
+  Completed
+  Terminated
 }
 
 enum DisputeAction {

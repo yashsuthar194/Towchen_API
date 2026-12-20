@@ -135,6 +135,14 @@ export class DisputeResponseDto {
   action?: DisputeAction | null;
 
   @ApiPropertyOptional({
+    enum: DisputeStatus,
+    nullable: true,
+    description: 'Status in which this dispute was last rejected, or null if never rejected',
+    example: DisputeStatus.PendingFinalization,
+  })
+  current_reject?: DisputeStatus | null;
+
+  @ApiPropertyOptional({
     example: { id: 42, formated_id: 'ORD0000042', status: 'Completed' },
   })
   order?: {

@@ -783,6 +783,7 @@ export class ConsentService {
         where: { id },
         data: {
           status: ConsentStatus.PermissionGranted,
+          current_step: ConsentStep.Completed,
           finalized_at: new Date(),
         },
       });
@@ -847,7 +848,7 @@ export class ConsentService {
       requiredRole = ConsentRole.Approver;
       // Step 2 Rejection: Whole consent process terminates
       newStatus = ConsentStatus.Terminated;
-      nextStep = ConsentStep.Approval;
+      nextStep = ConsentStep.Terminated;
       actorRole = ConsentRole.Approver;
     } else if (consent.current_step === ConsentStep.Verification) {
       requiredRole = ConsentRole.Verifier;
@@ -1024,14 +1025,24 @@ export class ConsentService {
       throw new NotFoundException(`Consent request with ID ${id} was not found.`);
     }
 
-    const latestAdminLog = await this.prisma.consent_audit_log.findFirst({
-      where: {
-        consent_request_id: id,
-        performed_by_role: { in: [Role.Admin, Role.SuperAdmin] },
-      },
-      orderBy: { created_at: 'desc' },
-      select: { performed_by_id: true },
-    });
+    const [latestAdminLog, latestRejectLog] = await Promise.all([
+      this.prisma.consent_audit_log.findFirst({
+        where: {
+          consent_request_id: id,
+          performed_by_role: { in: [Role.Admin, Role.SuperAdmin] },
+        },
+        orderBy: [{ created_at: 'desc' }, { id: 'desc' }],
+        select: { performed_by_id: true },
+      }),
+      this.prisma.consent_audit_log.findFirst({
+        where: {
+          consent_request_id: id,
+          action: ConsentAction.Reject,
+        },
+        orderBy: [{ created_at: 'desc' }, { id: 'desc' }],
+        select: { previous_status: true },
+      }),
+    ]);
 
     let lastActionedAdminName: string | null = null;
     if (latestAdminLog) {
@@ -1045,6 +1056,7 @@ export class ConsentService {
     return {
       ...consent,
       action: this.getNextAction(consent.status),
+      current_reject: latestRejectLog?.previous_status ?? null,
       last_actioned_admin_name: lastActionedAdminName,
     };
   }

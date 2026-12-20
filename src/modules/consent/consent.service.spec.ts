@@ -327,7 +327,7 @@ describe('ConsentService', () => {
       );
 
       expect(result.status).toBe(ConsentStatus.Terminated);
-      expect(result.current_step).toBe(ConsentStep.Approval);
+      expect(result.current_step).toBe(ConsentStep.Terminated);
     });
 
     it('Step 3 rejection should move back to Step 2 (PendingApproval) when caller has Verifier role', async () => {
@@ -411,16 +411,19 @@ describe('ConsentService', () => {
   });
 
   describe('Query methods: findById and getAuditLogs', () => {
-    it('findById should return consent record with action and last_actioned_admin_name', async () => {
+    it('findById should return consent record with action, current_reject, and last_actioned_admin_name', async () => {
       const mockConsent = { id: 1, status: ConsentStatus.PendingApproval };
       prisma.consent_request.findUnique.mockResolvedValue(mockConsent);
-      prisma.consent_audit_log.findFirst.mockResolvedValue({ performed_by_id: 7 });
+      prisma.consent_audit_log.findFirst
+        .mockResolvedValueOnce({ performed_by_id: 7 })
+        .mockResolvedValueOnce({ previous_status: ConsentStatus.PendingFinalization });
       prisma.admin.findUnique.mockResolvedValue({ name: 'Vijay Rajput' });
 
       const result = await service.findById(1);
       expect(result).toEqual({
         ...mockConsent,
         action: ConsentAction.Approve,
+        current_reject: ConsentStatus.PendingFinalization,
         last_actioned_admin_name: 'Vijay Rajput',
       });
       expect(prisma.consent_request.findUnique).toHaveBeenCalledWith({
@@ -428,7 +431,7 @@ describe('ConsentService', () => {
       });
     });
 
-    it('findById should return null action and null admin name when no admin acted', async () => {
+    it('findById should return null action, null current_reject, and null admin name when no admin acted', async () => {
       const mockConsent = { id: 2, status: ConsentStatus.PermissionGranted };
       prisma.consent_request.findUnique.mockResolvedValue(mockConsent);
       prisma.consent_audit_log.findFirst.mockResolvedValue(null);
@@ -437,6 +440,7 @@ describe('ConsentService', () => {
       expect(result).toEqual({
         ...mockConsent,
         action: null,
+        current_reject: null,
         last_actioned_admin_name: null,
       });
     });

@@ -543,6 +543,9 @@ export class DisputeService {
         where: { id },
         data: {
           status: targetStatus,
+          current_step: isZeroRejection
+            ? DisputeStep.Terminated
+            : DisputeStep.Completed,
           ...(isZeroRejection ? { terminated_at: now } : { finalized_at: now }),
         },
       });
@@ -631,6 +634,7 @@ export class DisputeService {
         where: { id },
         data: {
           status: DisputeStatus.Terminated,
+          current_step: DisputeStep.Terminated,
           terminated_at: now,
         },
       });
@@ -761,7 +765,7 @@ export class DisputeService {
           },
         },
         audit_logs: {
-          orderBy: { created_at: 'asc' },
+          orderBy: [{ created_at: 'asc' }, { id: 'asc' }],
         },
       },
     });
@@ -777,6 +781,15 @@ export class DisputeService {
       return match?.remarks ?? null;
     };
 
+    const latestRejectLog = [...dispute.audit_logs]
+      .reverse()
+      .find(
+        (log) =>
+          log.action === DisputeAction.Reject ||
+          (log.action === DisputeAction.Finalize &&
+            log.new_status === DisputeStatus.Terminated),
+      );
+
     return {
       ...dispute,
       resolved_amount: dispute.resolved_amount ?? null,
@@ -784,6 +797,7 @@ export class DisputeService {
       verifier_remarks: getLatestRemark(DisputeAction.Verify),
       finalizer_remarks: getLatestRemark(DisputeAction.Finalize),
       action: this.getNextAction(dispute.status),
+      current_reject: latestRejectLog?.previous_status ?? null,
     };
   }
 

@@ -365,11 +365,21 @@ describe('DisputeService', () => {
       prisma.dispute_request.update.mockResolvedValue({
         id: 1,
         status: DisputeStatus.PermissionGranted,
+        current_step: DisputeStep.Completed,
         finalized_at: new Date(),
       });
 
       const result = await service.finalize(1, { remarks: 'Settlement confirmed' }, finalizerAdmin);
       expect(result.status).toBe(DisputeStatus.PermissionGranted);
+      expect(result.current_step).toBe(DisputeStep.Completed);
+      expect(prisma.dispute_request.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            status: DisputeStatus.PermissionGranted,
+            current_step: DisputeStep.Completed,
+          }),
+        }),
+      );
       expect(prisma.dispute_audit_log.create).toHaveBeenCalledWith(
         expect.objectContaining({
           data: expect.objectContaining({
@@ -427,6 +437,7 @@ describe('DisputeService', () => {
       prisma.dispute_request.update.mockResolvedValue({
         id: 1,
         status: DisputeStatus.Terminated,
+        current_step: DisputeStep.Terminated,
         terminated_at: new Date(),
       });
 
@@ -437,6 +448,15 @@ describe('DisputeService', () => {
       );
 
       expect(result.status).toBe(DisputeStatus.Terminated);
+      expect(result.current_step).toBe(DisputeStep.Terminated);
+      expect(prisma.dispute_request.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            status: DisputeStatus.Terminated,
+            current_step: DisputeStep.Terminated,
+          }),
+        }),
+      );
       expect(prisma.dispute_audit_log.create).toHaveBeenCalledWith(
         expect.objectContaining({
           data: expect.objectContaining({
@@ -476,11 +496,33 @@ describe('DisputeService', () => {
         const result = await service.findById(5);
 
         expect(result.action).toBe(expectedAction);
+        expect(result.current_reject).toBeNull();
         expect(result.resolver_remarks).toBe('Resolve Dispute');
         expect(result.verifier_remarks).toBe('Verification Done');
         expect(result.finalizer_remarks).toBe('Finalize Done');
       },
     );
+
+    it('should return current_reject as the previous_status of the latest rejection', async () => {
+      prisma.dispute_request.findUnique.mockResolvedValue({
+        id: 6,
+        formated_id: 'DSP0000006',
+        status: DisputeStatus.Terminated,
+        current_step: DisputeStep.Terminated,
+        resolved_amount: 350,
+        audit_logs: [
+          { action: DisputeAction.Submit, previous_status: DisputeStatus.PendingResolution, new_status: DisputeStatus.PendingResolution },
+          { action: DisputeAction.Resolve, previous_status: DisputeStatus.PendingResolution, new_status: DisputeStatus.PendingVerification },
+          { action: DisputeAction.Verify, previous_status: DisputeStatus.PendingVerification, new_status: DisputeStatus.PendingFinalization },
+          { action: DisputeAction.Reject, previous_status: DisputeStatus.PendingFinalization, new_status: DisputeStatus.Terminated },
+        ],
+      });
+
+      const result = await service.findById(6);
+
+      expect(result.action).toBeNull();
+      expect(result.current_reject).toBe(DisputeStatus.PendingFinalization);
+    });
 
     it('should throw NotFoundException when dispute does not exist', async () => {
       prisma.dispute_request.findUnique.mockResolvedValue(null);
