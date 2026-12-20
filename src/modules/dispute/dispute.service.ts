@@ -313,17 +313,7 @@ export class DisputeService {
       );
     }
 
-    let uploadedFileUrl: string | null = null;
-    if (file?.buffer && file.buffer.length > 0) {
-      const uploaded = await this.storageService.uploadFileAsync({
-        buffer: file.buffer,
-        originalName: file.originalname,
-        mimeType: file.mimetype,
-        size: file.size,
-        folderPath: `disputes/audit-files/${randomUUID()}`,
-      });
-      uploadedFileUrl = uploaded.url;
-    }
+    const uploadedFileUrl = await this.uploadAuditFile(file);
 
     return this.prisma.$transaction(async (tx) => {
       const updated = await tx.dispute_request.update({
@@ -373,7 +363,12 @@ export class DisputeService {
   // STEP 3: VERIFICATION (Role: Verifier) — Independent Audit (Amounts Locked)
   // ─────────────────────────────────────────────────────────────────────────
 
-  async verify(id: number, dto: DisputeActionDto, caller: JwtPayload) {
+  async verify(
+    id: number,
+    dto: DisputeActionDto,
+    caller: JwtPayload,
+    file?: Express.Multer.File,
+  ) {
     await this.verifyCallerDisputeRole(caller, DisputeRole.Verifier);
 
     const dispute = await this.prisma.dispute_request.findUnique({
@@ -412,6 +407,8 @@ export class DisputeService {
       }
     }
 
+    const uploadedFileUrl = await this.uploadAuditFile(file);
+
     return this.prisma.$transaction(async (tx) => {
       const updated = await tx.dispute_request.update({
         where: { id },
@@ -439,6 +436,7 @@ export class DisputeService {
             dto.remarks,
             `Dispute verified at Step 3. Resolved amount ₹${dispute.resolved_amount ?? 0} cleared for finalization.`,
           ),
+          file: uploadedFileUrl,
         },
       });
 
@@ -527,7 +525,12 @@ export class DisputeService {
   // STEP 4: FINALIZATION (Role: Finalizer) -> Permission Granted
   // ─────────────────────────────────────────────────────────────────────────
 
-  async finalize(id: number, dto: DisputeActionDto, caller: JwtPayload) {
+  async finalize(
+    id: number,
+    dto: DisputeActionDto,
+    caller: JwtPayload,
+    file?: Express.Multer.File,
+  ) {
     await this.verifyCallerDisputeRole(caller, DisputeRole.Finalizer);
 
     const dispute = await this.prisma.dispute_request.findUnique({
@@ -565,6 +568,8 @@ export class DisputeService {
         );
       }
     }
+
+    const uploadedFileUrl = await this.uploadAuditFile(file);
 
     return this.prisma.$transaction(async (tx) => {
       const now = new Date();
@@ -604,6 +609,7 @@ export class DisputeService {
               ? 'Dispute finalized at Step 4 with ₹0 approved amount (Rejected).'
               : 'Dispute finalized at Step 4. Permission Granted. Final dispute amount resolved.',
           ),
+          file: uploadedFileUrl,
         },
       });
 
@@ -837,6 +843,23 @@ export class DisputeService {
       action: this.getNextAction(dispute.status),
       current_reject: latestRejectLog?.previous_status ?? null,
     };
+  }
+
+  /**
+   * Uploads an optional audit log attachment to cloud storage.
+   */
+  private async uploadAuditFile(file?: Express.Multer.File): Promise<string | null> {
+    if (!file?.buffer || file.buffer.length === 0) {
+      return null;
+    }
+    const uploaded = await this.storageService.uploadFileAsync({
+      buffer: file.buffer,
+      originalName: file.originalname,
+      mimeType: file.mimetype,
+      size: file.size,
+      folderPath: `disputes/audit-files/${randomUUID()}`,
+    });
+    return uploaded.url;
   }
 
   /**

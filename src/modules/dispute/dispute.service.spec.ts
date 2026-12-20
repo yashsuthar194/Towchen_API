@@ -348,9 +348,16 @@ describe('DisputeService', () => {
         1,
         { remarks: 'Verified toll receipt shows 350' },
         verifierAdmin,
+        {
+          buffer: Buffer.from('verify-proof'),
+          originalname: 'verify.pdf',
+          mimetype: 'application/pdf',
+          size: 12,
+        } as Express.Multer.File,
       );
 
       expect(result.resolved_amount).toBe(350.0);
+      expect(storageService.uploadFileAsync).toHaveBeenCalledTimes(1);
       expect(prisma.dispute_audit_log.create).toHaveBeenCalledWith(
         expect.objectContaining({
           data: expect.objectContaining({
@@ -359,6 +366,9 @@ describe('DisputeService', () => {
             previous_status: DisputeStatus.PendingVerification,
             new_status: DisputeStatus.PendingFinalization,
             resolved_amount: 500.0,
+            title: 'Dispute Verified',
+            remarks: 'Verify: Verified toll receipt shows 350',
+            file: 'https://s3.amazonaws.com/towchen-bucket/disputes/toll_proof.jpg',
           }),
         }),
       );
@@ -419,9 +429,20 @@ describe('DisputeService', () => {
         finalized_at: new Date(),
       });
 
-      const result = await service.finalize(1, { remarks: 'Settlement confirmed' }, finalizerAdmin);
+      const result = await service.finalize(
+        1,
+        { remarks: 'Settlement confirmed' },
+        finalizerAdmin,
+        {
+          buffer: Buffer.from('final-proof'),
+          originalname: 'final.pdf',
+          mimetype: 'application/pdf',
+          size: 11,
+        } as Express.Multer.File,
+      );
       expect(result.status).toBe(DisputeStatus.PermissionGranted);
       expect(result.current_step).toBe(DisputeStep.Completed);
+      expect(storageService.uploadFileAsync).toHaveBeenCalledTimes(1);
       expect(prisma.dispute_request.update).toHaveBeenCalledWith(
         expect.objectContaining({
           data: expect.objectContaining({
@@ -437,6 +458,9 @@ describe('DisputeService', () => {
             step: DisputeStep.Finalization,
             previous_status: DisputeStatus.PendingFinalization,
             new_status: DisputeStatus.PermissionGranted,
+            title: 'Dispute Finalized',
+            remarks: 'Finalize: Settlement confirmed',
+            file: 'https://s3.amazonaws.com/towchen-bucket/disputes/toll_proof.jpg',
           }),
         }),
       );

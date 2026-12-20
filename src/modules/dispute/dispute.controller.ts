@@ -180,6 +180,8 @@ export class DisputeController {
 
   @Post(':id/verify')
   @RequireDisputeRole(DisputeRole.Verifier)
+  @ApiConsumes('multipart/form-data')
+  @UseInterceptors(FileInterceptor('file'))
   @ApiOperation({
     summary: 'Step 3: Verify dispute and adjust/verify approved amount (Role: Verifier)',
     description:
@@ -191,13 +193,31 @@ export class DisputeController {
       '**Required Role:** Verifier (or SuperAdmin).',
   })
   @ApiParam({ name: 'id', description: 'Numeric ID of the dispute request', example: 1 })
+  @ApiBody({
+    schema: {
+      type: 'object',
+      properties: {
+        remarks: {
+          type: 'string',
+          example: 'Verified with expressway toll receipt.',
+          description: 'Optional verifier notes',
+        },
+        file: {
+          type: 'string',
+          format: 'binary',
+          description: 'Optional supporting file uploaded to cloud storage',
+        },
+      },
+    },
+  })
   @ApiResponseDto(DisputeResponseDto, false, 200)
   async verify(
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: DisputeActionDto,
+    @UploadedFile() file?: Express.Multer.File,
   ): Promise<ResponseDto<any>> {
     const caller = this.callerService.getCaller();
-    const result = await this.disputeService.verify(id, dto, caller);
+    const result = await this.disputeService.verify(id, dto, caller, file);
     return ResponseDto.success(
       'Dispute verified by Verifier. Advanced to Step 4 (Finalization).',
       result,
@@ -232,6 +252,8 @@ export class DisputeController {
 
   @Post(':id/finalize')
   @RequireDisputeRole(DisputeRole.Finalizer)
+  @ApiConsumes('multipart/form-data')
+  @UseInterceptors(FileInterceptor('file'))
   @ApiOperation({
     summary: 'Step 4: Finalize dispute resolution (Role: Finalizer)',
     description:
@@ -241,13 +263,31 @@ export class DisputeController {
       '**Required Role:** Finalizer (or SuperAdmin).',
   })
   @ApiParam({ name: 'id', description: 'Numeric ID of the dispute request', example: 1 })
+  @ApiBody({
+    schema: {
+      type: 'object',
+      properties: {
+        remarks: {
+          type: 'string',
+          example: 'Finalized and approved for payout.',
+          description: 'Optional finalizer notes',
+        },
+        file: {
+          type: 'string',
+          format: 'binary',
+          description: 'Optional supporting file uploaded to cloud storage',
+        },
+      },
+    },
+  })
   @ApiResponseDto(DisputeResponseDto, false, 200)
   async finalize(
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: DisputeActionDto,
+    @UploadedFile() file?: Express.Multer.File,
   ): Promise<ResponseDto<any>> {
     const caller = this.callerService.getCaller();
-    const result = await this.disputeService.finalize(id, dto, caller);
+    const result = await this.disputeService.finalize(id, dto, caller, file);
     return ResponseDto.success(
       'Dispute finalized. Permission Granted! 24-hour countdown for order closure initiated.',
       result,
