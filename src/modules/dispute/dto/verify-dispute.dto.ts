@@ -5,7 +5,7 @@ import {
   Min,
 } from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
+import { Transform } from 'class-transformer';
 
 export class VerifyDisputeDto {
   @ApiPropertyOptional({
@@ -14,7 +14,13 @@ export class VerifyDisputeDto {
     example: 350.0,
   })
   @IsOptional()
-  @Type(() => Number)
+  @Transform(({ value }) => {
+    if (typeof value === 'string') {
+      const trimmed = value.trim();
+      return trimmed === '' ? NaN : Number(trimmed);
+    }
+    return value;
+  })
   @IsNumber()
   @Min(0)
   resolved_amount?: number;

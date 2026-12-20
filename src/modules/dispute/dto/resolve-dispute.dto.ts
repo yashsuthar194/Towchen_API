@@ -5,7 +5,7 @@ import {
   Min,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
+import { Transform } from 'class-transformer';
 
 export class ResolveDisputeDto {
   @ApiProperty({
@@ -13,7 +13,13 @@ export class ResolveDisputeDto {
       'Approved payable amount set by the Resolver Admin (0 for full rejection, partial, or full claimed amount).',
     example: 350.0,
   })
-  @Type(() => Number)
+  @Transform(({ value }) => {
+    if (typeof value === 'string') {
+      const trimmed = value.trim();
+      return trimmed === '' ? NaN : Number(trimmed);
+    }
+    return value;
+  })
   @IsNumber()
   @Min(0)
   resolved_amount: number;
