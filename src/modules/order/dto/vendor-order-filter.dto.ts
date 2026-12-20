@@ -9,11 +9,17 @@ import {
 } from 'class-validator';
 import { Transform } from 'class-transformer';
 import { OrderStatus, OrderType } from '@prisma/client';
-import { OrderDateFilterField } from './admin-order-filter.dto';
 import {
   emptyToNumber,
   emptyToUndefined,
 } from 'src/core/utils/dto-transform.util';
+
+export enum OrderDateFilterField {
+  CREATED_AT = 'created_at',
+  ASSIGN_TIME = 'assign_time',
+  START_TIME = 'start_time',
+  COMPLETION_TIME = 'completion_time',
+}
 
 export class VendorOrderFilterDto {
   @ApiPropertyOptional({ example: 1, default: 1, description: 'Page number for pagination' })

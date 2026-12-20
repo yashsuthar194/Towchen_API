@@ -32,23 +32,15 @@ export class AdminOrderController {
 
   /**
    * POST /admin/order/list
-   * Returns a paginated list of all orders with comprehensive filtering options.
+   * Returns a paginated, searchable list of all orders.
    */
   @Post('list')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
-    summary: 'Get paginated list of orders with filters (Admin only)',
+    summary: 'Get paginated list of orders (Admin only)',
     description:
-      'Provides a flexible, filterable order list for the Admin Dashboard.\n\n' +
-      'Supports filtering by:\n' +
-      '- `status` (single OrderStatus value, e.g. New, Assigned, InProgress, etc.)\n' +
-      '- `type` (single OrderType: Standard, Scheduled, Package, Sample)\n' +
-      '- `vendor_id`, `driver_id`, `customer_id`, `vehicle_id`\n' +
-      '- `service_id`, `sub_service_id`\n' +
-      '- Date range (`start_date`, `end_date`, `date_filter_by`)\n' +
-      '- Location (`city`, `state`, `pincode`)\n' +
-      '- Financial range (`min_amount`, `max_amount`)\n' +
-      '- Universal text `search` (order ID, customer, driver, vehicle reg, address)\n' +
+      'Provides a paginated, searchable order list for the Admin Dashboard.\n\n' +
+      '- Universal text `search` (order ID, vehicle reg, customer, driver, vendor, address)\n' +
       '- Sorted automatically by latest order (`id: desc`)\n' +
       '- Pagination (`page`, optional `limit` defaulting to 30)',
   })
@@ -67,7 +59,7 @@ export class AdminOrderController {
   @Post()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
-    summary: 'Alias: Get paginated list of orders with filters (Admin only)',
+    summary: 'Alias: Get paginated list of orders (Admin only)',
   })
   @ApiResponseDto(PaginatedOrderListResponseDto, false, 200)
   async getOrderListAlias(

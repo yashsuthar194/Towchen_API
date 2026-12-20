@@ -9,6 +9,8 @@ import {
   UseGuards,
   UseInterceptors,
   UploadedFiles,
+  HttpCode,
+  HttpStatus,
 } from '@nestjs/common';
 import { FilesInterceptor } from '@nestjs/platform-express';
 import {
@@ -250,14 +252,15 @@ export class DisputeController {
   // ADMIN READ ENDPOINTS
   // ─────────────────────────────────────────────────────────────────────────
 
-  @Get()
+  @Post('list')
+  @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Get paginated list of all dispute requests (Admin)',
     description:
       'Allows administrators to query disputes with pagination and search.',
   })
   @ApiResponseDto(PaginatedDisputeListResponseDto, false, 200)
-  async findAll(@Query() query: DisputeQueryDto): Promise<ResponseDto<any>> {
+  async findAll(@Body() query: DisputeQueryDto): Promise<ResponseDto<any>> {
     const result = await this.disputeService.findAll(query);
     return ResponseDto.retrieved('Disputes fetched successfully', result);
   }

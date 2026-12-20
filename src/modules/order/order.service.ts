@@ -34,6 +34,10 @@ import {
 import { ReassignOrderDriverDto } from './dto/reassign-order-driver.dto';
 import { OrderActivityService } from './order-activity.service';
 import { getStaticOrderDetail999 } from './mocks/static-order-detail.mock';
+import {
+  buildPaginationMeta,
+  normalizePagination,
+} from 'src/core/utils/query-filter.util';
 
 @Injectable()
 export class OrderService {
@@ -1015,86 +1019,20 @@ export class OrderService {
   // ─── Admin & Vendor Order List Query Methods ─────────────────────────────
 
   /**
-   * Admin order list with full filter options and pagination.
+   * Admin order list with pagination and search.
    */
   async getAdminOrderListAsync(
-    filter: AdminOrderFilterDto,
+    filter: AdminOrderFilterDto = {},
   ): Promise<PaginatedOrderListResponseDto> {
-    const page = Math.max(1, Number(filter.page) || 1);
-    const limit = Math.min(100, Math.max(1, Number(filter.limit) || 30));
-    const skip = (page - 1) * limit;
+    const { page, limit, skip } = normalizePagination(filter.page, filter.limit);
 
     const where: Prisma.orderWhereInput = {};
 
-    // 1. Status Filter (Single Value)
-    if (filter.status) {
-      where.status = filter.status;
-    }
-
-    // 2. Type Filter (Single Value)
-    if (filter.type) {
-      where.type = filter.type;
-    }
-
-    // 3. Entity Foreign Key Filters
-    if (filter.vendor_id) where.vendor_id = filter.vendor_id;
-    if (filter.driver_id) where.driver_id = filter.driver_id;
-    if (filter.customer_id) where.customer_id = filter.customer_id;
-    if (filter.vehicle_id) where.vehicle_id = filter.vehicle_id;
-    if (filter.service_id) where.service_id = filter.service_id;
-    if (filter.sub_service_id) where.sub_service_id = filter.sub_service_id;
-
-    // 4. Date Range Filter
-    if (filter.start_date?.trim() || filter.end_date?.trim()) {
-      const dateField = filter.date_filter_by || 'created_at';
-      const dateRange: Prisma.DateTimeFilter = {};
-      if (filter.start_date?.trim()) {
-        const start = new Date(filter.start_date.trim());
-        if (!isNaN(start.getTime())) dateRange.gte = start;
-      }
-      if (filter.end_date?.trim()) {
-        const end = new Date(filter.end_date.trim());
-        if (!isNaN(end.getTime())) dateRange.lte = end;
-      }
-      if (Object.keys(dateRange).length > 0) {
-        where[dateField] = dateRange;
-      }
-    }
-
-    // 5. Location Geographic Filter (Breakdown or Dropoff)
-    const locationConditions: any = {};
-    if (filter.city?.trim()) {
-      locationConditions.city = { contains: filter.city.trim(), mode: 'insensitive' };
-    }
-    if (filter.state?.trim()) {
-      locationConditions.state = { contains: filter.state.trim(), mode: 'insensitive' };
-    }
-    if (filter.pincode?.trim()) {
-      locationConditions.pincode = { contains: filter.pincode.trim(), mode: 'insensitive' };
-    }
-    if (Object.keys(locationConditions).length > 0) {
-      where.locations = { some: locationConditions };
-    }
-
-    // 6. Financial Amount Range Filter
-    const hasMinAmount = filter.min_amount !== undefined && filter.min_amount !== null;
-    const hasMaxAmount = filter.max_amount !== undefined && filter.max_amount !== null;
-    if (hasMinAmount || hasMaxAmount) {
-      where.final_amount = {};
-      if (hasMinAmount) (where.final_amount as any).gte = filter.min_amount;
-      if (hasMaxAmount) (where.final_amount as any).lte = filter.max_amount;
-    }
-
-    // 7. Search Filters (Order ID, Vehicle Number, Customer, Driver, Location)
     const searchConditions = this._buildSearchFilter(filter.search, true);
     if (searchConditions.length > 0) {
-      where.AND = [
-        ...(where.AND ? (Array.isArray(where.AND) ? where.AND : [where.AND]) : []),
-        ...searchConditions,
-      ];
+      where.AND = searchConditions;
     }
 
-    // 9. Sorting (Default latest order by ID)
     const orderBy: Prisma.orderOrderByWithRelationInput = { id: 'desc' };
 
     const [total, orders] = await Promise.all([
@@ -1110,12 +1048,7 @@ export class OrderService {
 
     return {
       items: orders.map((order) => this._formatOrderListItem(order)),
-      pagination: {
-        page,
-        limit,
-        total,
-        total_pages: Math.ceil(total / limit) || 1,
-      },
+      pagination: buildPaginationMeta(page, limit, total),
     };
   }
 

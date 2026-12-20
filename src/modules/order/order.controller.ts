@@ -44,8 +44,8 @@ export class OrderController {
   @Post('admin/list')
   @UseGuards(AdminGuard)
   @ApiOperation({
-    summary: 'Get paginated list of orders with filters (Admin only)',
-    description: 'Filterable order list for Admin dashboard with status, date, vendor, customer, search, and pagination.',
+    summary: 'Get paginated list of orders (Admin only)',
+    description: 'Paginated order list for Admin dashboard with page, limit, and search.',
   })
   @ApiResponseDto(PaginatedOrderListResponseDto, false, 200)
   async adminList(

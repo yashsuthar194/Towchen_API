@@ -3,11 +3,12 @@ import {
   Controller,
   Delete,
   Get,
+  HttpCode,
+  HttpStatus,
   Param,
   ParseIntPipe,
   Post,
   Put,
-  Query,
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
@@ -38,15 +39,16 @@ export class ServiceLocationController {
 
   // ─── Location CRUD ───────────────────────────────────────────────────────────
 
-  @Get()
+  @Post('list')
+  @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Get paginated list of ServiceArea locations',
   })
   @ApiResponseDto(PaginatedServiceLocationResponseDto)
   async findAll(
-    @Query() query: ServiceLocationFilterDto,
+    @Body() filterDto: ServiceLocationFilterDto,
   ): Promise<ResponseDto<PaginatedServiceLocationResponseDto>> {
-    const result = await this._serviceLocationService.findAllAsync(query);
+    const result = await this._serviceLocationService.findAllAsync(filterDto);
     return ResponseDto.retrieved('Service locations retrieved', result);
   }
 
