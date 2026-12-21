@@ -168,6 +168,7 @@ export class DisputeService {
         status: {
           in: [
             DisputeStatus.PendingResolution,
+            DisputeStatus.ReturnedToResolver,
             DisputeStatus.PendingVerification,
             DisputeStatus.PendingFinalization,
           ],
@@ -573,19 +574,14 @@ export class DisputeService {
 
     return this.prisma.$transaction(async (tx) => {
       const now = new Date();
-      const isZeroRejection = (dispute.resolved_amount ?? 0) === 0;
-      const targetStatus = isZeroRejection
-        ? DisputeStatus.Terminated
-        : DisputeStatus.PermissionGranted;
+      const isZeroApproved = (dispute.resolved_amount ?? 0) === 0;
 
       const updated = await tx.dispute_request.update({
         where: { id },
         data: {
-          status: targetStatus,
-          current_step: isZeroRejection
-            ? DisputeStep.Terminated
-            : DisputeStep.Completed,
-          ...(isZeroRejection ? { terminated_at: now } : { finalized_at: now }),
+          status: DisputeStatus.PermissionGranted,
+          current_step: DisputeStep.Completed,
+          finalized_at: now,
         },
       });
 
@@ -595,7 +591,7 @@ export class DisputeService {
           step: DisputeStep.Finalization,
           action: DisputeAction.Finalize,
           previous_status: DisputeStatus.PendingFinalization,
-          new_status: targetStatus,
+          new_status: DisputeStatus.PermissionGranted,
           performed_by_id: caller.id,
           performed_by_role: caller.type,
           actor_dispute_role: DisputeRole.Finalizer,
@@ -605,8 +601,8 @@ export class DisputeService {
           remarks: formatAuditRemarks(
             DisputeAction.Finalize,
             dto.remarks,
-            isZeroRejection
-              ? 'Dispute finalized at Step 4 with ₹0 approved amount (Rejected).'
+            isZeroApproved
+              ? 'Dispute finalized at Step 4 with ₹0 approved amount (No payment required).'
               : 'Dispute finalized at Step 4. Permission Granted. Final dispute amount resolved.',
           ),
           file: uploadedFileUrl,
@@ -614,7 +610,7 @@ export class DisputeService {
       });
 
       this.logger.log(
-        `Dispute #${id} (${dispute.formated_id}) finalized at Step 4 by Admin #${caller.id}. Status: ${targetStatus}, Resolved Amount: ₹${dispute.resolved_amount}. 24-hour countdown for Order #${dispute.order_id} closure begins now.`,
+        `Dispute #${id} (${dispute.formated_id}) finalized at Step 4 by Admin #${caller.id}. Status: ${DisputeStatus.PermissionGranted}, Resolved Amount: ₹${dispute.resolved_amount}. 24-hour countdown for Order #${dispute.order_id} closure begins now.`,
       );
       await this.orderActivityService?.logActivitySafe(
         {
@@ -627,7 +623,7 @@ export class DisputeService {
           metadata: {
             dispute_id: id,
             resolved_amount: dispute.resolved_amount,
-            status: targetStatus,
+            status: DisputeStatus.PermissionGranted,
           },
         },
         tx,
@@ -638,7 +634,7 @@ export class DisputeService {
   }
 
   // ─────────────────────────────────────────────────────────────────────────
-  // REJECTION / TERMINATION FLOW
+  // REJECTION / BACKTRACKING FLOW
   // ─────────────────────────────────────────────────────────────────────────
 
   async reject(id: number, dto: RejectDisputeDto, caller: JwtPayload) {
@@ -652,33 +648,34 @@ export class DisputeService {
 
     if (
       dispute.status === DisputeStatus.PermissionGranted ||
-      dispute.status === DisputeStatus.Terminated
+      dispute.status === DisputeStatus.Terminated ||
+      dispute.current_step === DisputeStep.Completed
     ) {
       throw new BadRequestException(
         `Dispute #${id} is already in terminal state '${dispute.status}'. Cannot be rejected.`,
       );
     }
 
-    // Verify caller role for the current step
-    let requiredRole: DisputeRole;
     if (dispute.current_step === DisputeStep.Resolution) {
-      requiredRole = DisputeRole.Resolver;
-    } else if (dispute.current_step === DisputeStep.Verification) {
-      requiredRole = DisputeRole.Verifier;
-    } else {
-      requiredRole = DisputeRole.Finalizer;
+      throw new BadRequestException(
+        `Dispute #${id} is already at Resolution step. To reject the claimed amount, set resolved_amount to 0 and resolve it.`,
+      );
     }
+
+    // Verify caller role for the current step (Verification or Finalization)
+    const requiredRole =
+      dispute.current_step === DisputeStep.Verification
+        ? DisputeRole.Verifier
+        : DisputeRole.Finalizer;
 
     await this.verifyCallerDisputeRole(caller, requiredRole);
 
     return this.prisma.$transaction(async (tx) => {
-      const now = new Date();
       const updated = await tx.dispute_request.update({
         where: { id },
         data: {
-          status: DisputeStatus.Terminated,
-          current_step: DisputeStep.Terminated,
-          terminated_at: now,
+          status: DisputeStatus.ReturnedToResolver,
+          current_step: DisputeStep.Resolution,
         },
       });
 
@@ -688,7 +685,7 @@ export class DisputeService {
           step: dispute.current_step,
           action: DisputeAction.Reject,
           previous_status: dispute.status,
-          new_status: DisputeStatus.Terminated,
+          new_status: DisputeStatus.ReturnedToResolver,
           performed_by_id: caller.id,
           performed_by_role: caller.type,
           actor_dispute_role: requiredRole,
@@ -700,19 +697,19 @@ export class DisputeService {
       });
 
       this.logger.log(
-        `Dispute #${id} (${dispute.formated_id}) terminated/rejected by Admin #${caller.id}. Reason: "${dto.remarks.trim()}". 24-hour countdown for Order #${dispute.order_id} closure begins now.`,
+        `Dispute #${id} (${dispute.formated_id}) rejected at ${dispute.current_step} by Admin #${caller.id} and returned to Resolver. Reason: "${dto.remarks.trim()}".`,
       );
       await this.orderActivityService?.logActivitySafe(
         {
           orderId: dispute.order_id,
           activityType: OrderActivityType.DisputeUpdated,
-          title: `Dispute Rejected (${dispute.formated_id})`,
+          title: `Dispute Rejected & Returned (${dispute.formated_id})`,
           remarks: dto.remarks.trim(),
           actorId: caller.id,
           actorRole: caller.type,
           metadata: {
             dispute_id: id,
-            status: DisputeStatus.Terminated,
+            status: DisputeStatus.ReturnedToResolver,
           },
         },
         tx,

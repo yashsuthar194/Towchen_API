@@ -295,15 +295,14 @@ export class DisputeController {
   }
 
   // ─────────────────────────────────────────────────────────────────────────
-  // REJECTION / TERMINATION FLOW
+  // REJECTION / BACKTRACKING FLOW
   // ─────────────────────────────────────────────────────────────────────────
 
   @Post(':id/reject')
   @ApiOperation({
-    summary: 'Reject/terminate a dispute request',
+    summary: 'Reject a dispute request and return it to Resolver',
     description:
-      'Terminates a dispute at any active step (Resolution, Verification, or Finalization) with a required reason.\n\n' +
-      '**Timer Rule:** When a dispute is terminated, a new 24-hour countdown starts from `terminated_at`.',
+      'Rejects a dispute at Verification or Finalization step and returns it to Step 2 (`Resolution`) with status `ReturnedToResolver` so the Resolver can re-evaluate (or set `resolved_amount` to 0).',
   })
   @ApiParam({ name: 'id', description: 'Numeric ID of the dispute request', example: 1 })
   @ApiResponseDto(DisputeResponseDto, false, 200)
@@ -313,7 +312,7 @@ export class DisputeController {
   ): Promise<ResponseDto<any>> {
     const caller = this.callerService.getCaller();
     const result = await this.disputeService.reject(id, dto, caller);
-    return ResponseDto.success('Dispute request terminated successfully.', result);
+    return ResponseDto.success('Dispute rejected and returned to Resolver.', result);
   }
 
   // ─────────────────────────────────────────────────────────────────────────

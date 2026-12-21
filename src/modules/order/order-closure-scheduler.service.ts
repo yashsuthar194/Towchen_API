@@ -105,6 +105,7 @@ export class OrderClosureSchedulerService {
         // 3. Evaluate disputes for this order
         const activeStatuses: DisputeStatus[] = [
           DisputeStatus.PendingResolution,
+          DisputeStatus.ReturnedToResolver,
           DisputeStatus.PendingVerification,
           DisputeStatus.PendingFinalization,
         ];

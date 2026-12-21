@@ -491,16 +491,101 @@ describe('DisputeService', () => {
         service.finalize(1, { remarks: 'Attempt finalization' }, verifierAdmin),
       ).rejects.toThrow(/Separation of duties violation/);
     });
+
+    it('should complete with PermissionGranted even when resolved_amount is 0 (no payment required)', async () => {
+      prisma.admin.findUnique.mockResolvedValue({
+        id: 203,
+        is_deleted: false,
+        dispute_roles: [DisputeRole.Finalizer],
+      });
+
+      prisma.dispute_request.findUnique.mockResolvedValue({
+        id: 1,
+        formated_id: 'DSP0000001',
+        order_id: 100,
+        status: DisputeStatus.PendingFinalization,
+        current_step: DisputeStep.Finalization,
+        claimed_amount: 500.0,
+        resolved_amount: 0,
+      });
+
+      prisma.dispute_audit_log.findFirst.mockResolvedValue(null);
+
+      prisma.dispute_request.update.mockResolvedValue({
+        id: 1,
+        status: DisputeStatus.PermissionGranted,
+        current_step: DisputeStep.Completed,
+        finalized_at: new Date(),
+      });
+
+      const result = await service.finalize(1, {}, finalizerAdmin);
+      expect(result.status).toBe(DisputeStatus.PermissionGranted);
+      expect(result.current_step).toBe(DisputeStep.Completed);
+      expect(prisma.dispute_audit_log.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            action: DisputeAction.Finalize,
+            new_status: DisputeStatus.PermissionGranted,
+            remarks: 'Finalize: Dispute finalized at Step 4 with ₹0 approved amount (No payment required).',
+          }),
+        }),
+      );
+    });
   });
 
   describe('reject', () => {
-    it('should terminate dispute and record reason', async () => {
+    it('should return dispute to Resolution (ReturnedToResolver) when rejected at Finalization', async () => {
       prisma.admin.findUnique.mockResolvedValue({
-        id: 201,
+        id: 203,
         is_deleted: false,
-        dispute_roles: [DisputeRole.Resolver],
+        dispute_roles: [DisputeRole.Finalizer],
       });
 
+      prisma.dispute_request.findUnique.mockResolvedValue({
+        id: 1,
+        formated_id: 'DSP0000001',
+        order_id: 100,
+        status: DisputeStatus.PendingFinalization,
+        current_step: DisputeStep.Finalization,
+      });
+
+      prisma.dispute_request.update.mockResolvedValue({
+        id: 1,
+        status: DisputeStatus.ReturnedToResolver,
+        current_step: DisputeStep.Resolution,
+      });
+
+      const result = await service.reject(
+        1,
+        { remarks: 'Set resolved amount to 0' },
+        finalizerAdmin,
+      );
+
+      expect(result.status).toBe(DisputeStatus.ReturnedToResolver);
+      expect(result.current_step).toBe(DisputeStep.Resolution);
+      expect(prisma.dispute_request.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            status: DisputeStatus.ReturnedToResolver,
+            current_step: DisputeStep.Resolution,
+          }),
+        }),
+      );
+      expect(prisma.dispute_audit_log.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            step: DisputeStep.Finalization,
+            action: DisputeAction.Reject,
+            previous_status: DisputeStatus.PendingFinalization,
+            new_status: DisputeStatus.ReturnedToResolver,
+            title: 'Dispute Rejected',
+            remarks: 'Reject: Set resolved amount to 0',
+          }),
+        }),
+      );
+    });
+
+    it('should throw BadRequestException when trying to reject at Resolution step', async () => {
       prisma.dispute_request.findUnique.mockResolvedValue({
         id: 1,
         formated_id: 'DSP0000001',
@@ -508,39 +593,9 @@ describe('DisputeService', () => {
         current_step: DisputeStep.Resolution,
       });
 
-      prisma.dispute_request.update.mockResolvedValue({
-        id: 1,
-        status: DisputeStatus.Terminated,
-        current_step: DisputeStep.Terminated,
-        terminated_at: new Date(),
-      });
-
-      const result = await service.reject(
-        1,
-        { remarks: 'Fake receipt uploaded' },
-        resolverAdmin,
-      );
-
-      expect(result.status).toBe(DisputeStatus.Terminated);
-      expect(result.current_step).toBe(DisputeStep.Terminated);
-      expect(prisma.dispute_request.update).toHaveBeenCalledWith(
-        expect.objectContaining({
-          data: expect.objectContaining({
-            status: DisputeStatus.Terminated,
-            current_step: DisputeStep.Terminated,
-          }),
-        }),
-      );
-      expect(prisma.dispute_audit_log.create).toHaveBeenCalledWith(
-        expect.objectContaining({
-          data: expect.objectContaining({
-            action: DisputeAction.Reject,
-            new_status: DisputeStatus.Terminated,
-            title: 'Dispute Rejected',
-            remarks: 'Reject: Fake receipt uploaded',
-          }),
-        }),
-      );
+      await expect(
+        service.reject(1, { remarks: 'Fake receipt' }, resolverAdmin),
+      ).rejects.toThrow(BadRequestException);
     });
   });
 
@@ -582,20 +637,20 @@ describe('DisputeService', () => {
       prisma.dispute_request.findUnique.mockResolvedValue({
         id: 6,
         formated_id: 'DSP0000006',
-        status: DisputeStatus.Terminated,
-        current_step: DisputeStep.Terminated,
+        status: DisputeStatus.ReturnedToResolver,
+        current_step: DisputeStep.Resolution,
         resolved_amount: 350,
         audit_logs: [
           { action: DisputeAction.Submit, previous_status: DisputeStatus.PendingResolution, new_status: DisputeStatus.PendingResolution },
           { action: DisputeAction.Resolve, previous_status: DisputeStatus.PendingResolution, new_status: DisputeStatus.PendingVerification },
           { action: DisputeAction.Verify, previous_status: DisputeStatus.PendingVerification, new_status: DisputeStatus.PendingFinalization },
-          { action: DisputeAction.Reject, previous_status: DisputeStatus.PendingFinalization, new_status: DisputeStatus.Terminated },
+          { action: DisputeAction.Reject, previous_status: DisputeStatus.PendingFinalization, new_status: DisputeStatus.ReturnedToResolver },
         ],
       });
 
       const result = await service.findById(6);
 
-      expect(result.action).toBeNull();
+      expect(result.action).toBe(DisputeAction.Resolve);
       expect(result.current_reject).toBe(DisputeStatus.PendingFinalization);
     });
 

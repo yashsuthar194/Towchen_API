@@ -1862,7 +1862,6 @@ enum DisputeStep {
   Verification
   Finalization
   Completed
-  Terminated
 }
 
 enum DisputeAction {
