@@ -54,26 +54,17 @@ export class VendorOrderController {
 
   /**
    * POST /vendor/order/list
-   * Returns a paginated list of orders scoped strictly to the authenticated vendor.
+   * Returns a paginated, searchable list of orders scoped strictly to the authenticated vendor.
    */
   @Post('list')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
-    summary: 'Get paginated list of vendor orders with filters (Vendor only)',
+    summary: 'Get paginated list of vendor orders (Vendor only)',
     description:
-      'Provides a flexible, filterable order list for the Vendor Portal.\n\n' +
+      'Provides a paginated, searchable order list for the Vendor Portal.\n\n' +
       '**Security Note:** Automatically scoped to the authenticated vendor.\n' +
       'A vendor can never see another vendor\'s orders.\n\n' +
-      'Supports filtering by:\n' +
-      '- `status` (single OrderStatus value, e.g. New, Assigned, InProgress, etc.)\n' +
-      '- `type` (single OrderType: Standard, Scheduled, Package, Sample)\n' +
-      '- `driver_id` (filtered to vendor\'s own drivers)\n' +
-      '- `vehicle_id` (filtered to vendor\'s own fleet)\n' +
-      '- `service_id`, `sub_service_id`\n' +
-      '- Date range (`start_date`, `end_date`, `date_filter_by`)\n' +
-      '- Location (`city`, `state`, `pincode`)\n' +
-      '- Financial range (`min_amount`, `max_amount`)\n' +
-      '- Universal text `search` (order ID, customer, driver, vehicle reg, address)\n' +
+      '- Universal text `search` (order ID, vehicle reg, customer, driver, address)\n' +
       '- Sorted automatically by latest order (`id: desc`)\n' +
       '- Pagination (`page`, optional `limit` defaulting to 30)',
   })

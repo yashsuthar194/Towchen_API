@@ -62,8 +62,9 @@ export class OrderController {
   @Post('vendor/list')
   @UseGuards(VendorGuard)
   @ApiOperation({
-    summary: 'Get paginated list of vendor orders with filters (Vendor only)',
-    description: 'Filterable order list for Vendor portal automatically scoped to the logged-in vendor.',
+    summary: 'Get paginated list of vendor orders (Vendor only)',
+    description:
+      'Paginated order list for Vendor portal with page, limit, and search, automatically scoped to the logged-in vendor.',
   })
   @ApiResponseDto(PaginatedOrderListResponseDto, false, 200)
   async vendorList(
