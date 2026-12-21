@@ -815,10 +815,10 @@ export class DisputeService {
       throw new NotFoundException(`Dispute #${id} was not found.`);
     }
 
-    const getLatestRemark = (action: DisputeAction): string | null => {
+    const getLatestStepRemark = (step: DisputeStep): string | null => {
       const match = [...dispute.audit_logs]
         .reverse()
-        .find((log) => log.action === action);
+        .find((log) => log.step === step && log.action !== DisputeAction.Submit);
       return match?.remarks ?? null;
     };
 
@@ -834,9 +834,9 @@ export class DisputeService {
     return {
       ...dispute,
       resolved_amount: dispute.resolved_amount ?? null,
-      resolver_remarks: getLatestRemark(DisputeAction.Resolve),
-      verifier_remarks: getLatestRemark(DisputeAction.Verify),
-      finalizer_remarks: getLatestRemark(DisputeAction.Finalize),
+      resolver_remarks: getLatestStepRemark(DisputeStep.Resolution),
+      verifier_remarks: getLatestStepRemark(DisputeStep.Verification),
+      finalizer_remarks: getLatestStepRemark(DisputeStep.Finalization),
       action: this.getNextAction(dispute.status),
       current_reject: latestRejectLog?.previous_status ?? null,
     };

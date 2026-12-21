@@ -269,7 +269,7 @@ describe('DisputeService', () => {
             previous_status: DisputeStatus.PendingResolution,
             new_status: DisputeStatus.PendingVerification,
             title: 'Dispute Resolved',
-            remarks: 'Resolve: Valid toll receipt',
+            remarks: 'Resolved: Valid toll receipt',
             file: 'https://s3.amazonaws.com/towchen-bucket/disputes/toll_proof.jpg',
           }),
         }),
@@ -367,7 +367,7 @@ describe('DisputeService', () => {
             new_status: DisputeStatus.PendingFinalization,
             resolved_amount: 500.0,
             title: 'Dispute Verified',
-            remarks: 'Verify: Verified toll receipt shows 350',
+            remarks: 'Verified: Verified toll receipt shows 350',
             file: 'https://s3.amazonaws.com/towchen-bucket/disputes/toll_proof.jpg',
           }),
         }),
@@ -459,7 +459,7 @@ describe('DisputeService', () => {
             previous_status: DisputeStatus.PendingFinalization,
             new_status: DisputeStatus.PermissionGranted,
             title: 'Dispute Finalized',
-            remarks: 'Finalize: Settlement confirmed',
+            remarks: 'Finalized: Settlement confirmed',
             file: 'https://s3.amazonaws.com/towchen-bucket/disputes/toll_proof.jpg',
           }),
         }),
@@ -526,7 +526,7 @@ describe('DisputeService', () => {
           data: expect.objectContaining({
             action: DisputeAction.Finalize,
             new_status: DisputeStatus.PermissionGranted,
-            remarks: 'Finalize: Dispute finalized at Step 4 with ₹0 approved amount (No payment required).',
+            remarks: 'Finalized: Dispute finalized at Step 4 with ₹0 approved amount (No payment required).',
           }),
         }),
       );
@@ -579,7 +579,7 @@ describe('DisputeService', () => {
             previous_status: DisputeStatus.PendingFinalization,
             new_status: DisputeStatus.ReturnedToResolver,
             title: 'Dispute Rejected',
-            remarks: 'Reject: Set resolved amount to 0',
+            remarks: 'Rejected: Set resolved amount to 0',
           }),
         }),
       );
@@ -616,10 +616,10 @@ describe('DisputeService', () => {
           status,
           resolved_amount: 400,
           audit_logs: [
-            { action: DisputeAction.Submit, remarks: 'Submitted' },
-            { action: DisputeAction.Resolve, remarks: 'Resolve Dispute' },
-            { action: DisputeAction.Verify, remarks: 'Verification Done' },
-            { action: DisputeAction.Finalize, remarks: 'Finalize Done' },
+            { step: DisputeStep.Resolution, action: DisputeAction.Submit, remarks: 'Submitted: Submitted' },
+            { step: DisputeStep.Resolution, action: DisputeAction.Resolve, remarks: 'Resolved: Resolve Dispute' },
+            { step: DisputeStep.Verification, action: DisputeAction.Verify, remarks: 'Verified: Verification Done' },
+            { step: DisputeStep.Finalization, action: DisputeAction.Finalize, remarks: 'Finalized: Finalize Done' },
           ],
         });
 
@@ -627,9 +627,9 @@ describe('DisputeService', () => {
 
         expect(result.action).toBe(expectedAction);
         expect(result.current_reject).toBeNull();
-        expect(result.resolver_remarks).toBe('Resolve Dispute');
-        expect(result.verifier_remarks).toBe('Verification Done');
-        expect(result.finalizer_remarks).toBe('Finalize Done');
+        expect(result.resolver_remarks).toBe('Resolved: Resolve Dispute');
+        expect(result.verifier_remarks).toBe('Verified: Verification Done');
+        expect(result.finalizer_remarks).toBe('Finalized: Finalize Done');
       },
     );
 
@@ -641,10 +641,10 @@ describe('DisputeService', () => {
         current_step: DisputeStep.Resolution,
         resolved_amount: 350,
         audit_logs: [
-          { action: DisputeAction.Submit, previous_status: DisputeStatus.PendingResolution, new_status: DisputeStatus.PendingResolution },
-          { action: DisputeAction.Resolve, previous_status: DisputeStatus.PendingResolution, new_status: DisputeStatus.PendingVerification },
-          { action: DisputeAction.Verify, previous_status: DisputeStatus.PendingVerification, new_status: DisputeStatus.PendingFinalization },
-          { action: DisputeAction.Reject, previous_status: DisputeStatus.PendingFinalization, new_status: DisputeStatus.ReturnedToResolver },
+          { step: DisputeStep.Resolution, action: DisputeAction.Submit, previous_status: DisputeStatus.PendingResolution, new_status: DisputeStatus.PendingResolution, remarks: 'Submitted: Toll' },
+          { step: DisputeStep.Resolution, action: DisputeAction.Resolve, previous_status: DisputeStatus.PendingResolution, new_status: DisputeStatus.PendingVerification, remarks: 'Resolved: 350' },
+          { step: DisputeStep.Verification, action: DisputeAction.Verify, previous_status: DisputeStatus.PendingVerification, new_status: DisputeStatus.PendingFinalization, remarks: 'Verified: OK' },
+          { step: DisputeStep.Finalization, action: DisputeAction.Reject, previous_status: DisputeStatus.PendingFinalization, new_status: DisputeStatus.ReturnedToResolver, remarks: 'Rejected: Recheck' },
         ],
       });
 
@@ -652,6 +652,7 @@ describe('DisputeService', () => {
 
       expect(result.action).toBe(DisputeAction.Resolve);
       expect(result.current_reject).toBe(DisputeStatus.PendingFinalization);
+      expect(result.finalizer_remarks).toBe('Rejected: Recheck');
     });
 
     it('should throw NotFoundException when dispute does not exist', async () => {
