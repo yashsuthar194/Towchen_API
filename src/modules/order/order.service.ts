@@ -27,6 +27,7 @@ import { StorageService } from 'src/services/storage/storage.service';
 import { DispatchService } from '../dispatch/dispatch.service';
 import { AdminOrderFilterDto } from './dto/admin-order-filter.dto';
 import { VendorOrderFilterDto } from './dto/vendor-order-filter.dto';
+import { VendorOrderSearchDto } from './dto/vendor-order-search.dto';
 import {
   PaginatedOrderListResponseDto,
   OrderListItemDto,
@@ -1039,15 +1040,30 @@ export class OrderService {
   }
 
   /**
-   * Executes a paginated, searchable order list query with caller-supplied base constraints.
+   * Vendor order list strictly scoped to the authenticated vendor ID,
+   * supporting search only (no pagination parameters).
+   */
+  async getVendorOrderSearchListAsync(
+    vendorId: number,
+    filter: VendorOrderSearchDto = {},
+  ): Promise<PaginatedOrderListResponseDto> {
+    return this._queryOrderListAsync(
+      { vendor_id: vendorId },
+      filter,
+      false,
+      false,
+    );
+  }
+
+  /**
+   * Executes a searchable (and optionally paginated) order list query with caller-supplied base constraints.
    */
   private async _queryOrderListAsync(
     baseWhere: Prisma.orderWhereInput,
-    filter: AdminOrderFilterDto | VendorOrderFilterDto = {},
+    filter: AdminOrderFilterDto | VendorOrderFilterDto | VendorOrderSearchDto = {},
     includeVendor = false,
+    paginate = true,
   ): Promise<PaginatedOrderListResponseDto> {
-    const { page, limit, skip } = normalizePagination(filter.page, filter.limit);
-
     const where: Prisma.orderWhereInput = { ...baseWhere };
 
     const searchConditions = this._buildSearchFilter(filter.search, includeVendor);
@@ -1056,6 +1072,31 @@ export class OrderService {
     }
 
     const orderBy: Prisma.orderOrderByWithRelationInput = { id: 'desc' };
+
+    if (!paginate) {
+      const orders = await this._prisma.order.findMany({
+        where,
+        orderBy,
+        include: this._buildOrderListInclude(),
+      });
+
+      const total = orders.length;
+      return {
+        items: orders.map((order) => this._formatOrderListItem(order)),
+        pagination: {
+          page: 1,
+          limit: total,
+          total,
+          total_pages: 1,
+        },
+      };
+    }
+
+    const paginatedFilter = filter as AdminOrderFilterDto | VendorOrderFilterDto;
+    const { page, limit, skip } = normalizePagination(
+      paginatedFilter.page,
+      paginatedFilter.limit,
+    );
 
     const [total, orders] = await Promise.all([
       this._prisma.order.count({ where }),

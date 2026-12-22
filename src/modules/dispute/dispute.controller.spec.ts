@@ -2,7 +2,8 @@ import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { DisputeType, OrderStatus, Role } from '@prisma/client';
-import request from 'supertest';
+import * as request from 'supertest';
+import { App } from 'supertest/types';
 import { DisputeController } from './dispute.controller';
 import { DisputeService } from './dispute.service';
 import { PrismaService } from 'src/core/prisma/prisma.service';
@@ -11,8 +12,13 @@ import { CallerService } from 'src/services/jwt/caller.service';
 import { JwtAuthGuard } from 'src/services/jwt/guards/jwt-auth.guard';
 import { DisputeRoleGuard } from './guards/dispute-role.guard';
 
+interface MultipartSchema {
+  required?: string[];
+  properties?: Record<string, { type?: string; format?: string }>;
+}
+
 describe('DisputeController (POST /dispute file upload & Swagger)', () => {
-  let app: INestApplication;
+  let app: INestApplication<App>;
   let prisma: {
     order: { findUnique: jest.Mock };
     consent_request: { findFirst: jest.Mock };
@@ -52,7 +58,9 @@ describe('DisputeController (POST /dispute file upload & Swagger)', () => {
       dispute_audit_log: {
         create: jest.fn().mockResolvedValue({ id: 1 }),
       },
-      $transaction: jest.fn(async (cb) => cb(prisma)),
+      $transaction: jest.fn((cb: (tx: typeof prisma) => unknown) =>
+        Promise.resolve(cb(prisma)),
+      ),
     };
 
     storageService = {
@@ -87,7 +95,9 @@ describe('DisputeController (POST /dispute file upload & Swagger)', () => {
       .compile();
 
     app = moduleFixture.createNestApplication();
-    app.useGlobalPipes(new ValidationPipe({ transform: true, whitelist: true }));
+    app.useGlobalPipes(
+      new ValidationPipe({ transform: true, whitelist: true }),
+    );
     await app.init();
   });
 
@@ -98,34 +108,42 @@ describe('DisputeController (POST /dispute file upload & Swagger)', () => {
   it('exposes a single binary file upload field and no proof_urls in OpenAPI schema for POST /dispute', () => {
     const swaggerConfig = new DocumentBuilder().setTitle('Test').build();
     const document = SwaggerModule.createDocument(app, swaggerConfig);
-    const postOperation = document.paths['/dispute']?.post as any;
+    const postOperation = document.paths['/dispute']?.post;
+    const requestBody =
+      postOperation?.requestBody && 'content' in postOperation.requestBody
+        ? postOperation.requestBody
+        : undefined;
 
     expect(postOperation).toBeDefined();
-    expect(Object.keys(postOperation.requestBody.content)).toEqual([
+    expect(Object.keys(requestBody?.content ?? {})).toEqual([
       'multipart/form-data',
     ]);
 
-    const schema = postOperation.requestBody.content['multipart/form-data'].schema;
+    const schema = requestBody?.content['multipart/form-data']
+      ?.schema as MultipartSchema;
     expect(schema.required).toEqual([
       'order_id',
       'dispute_type',
       'claimed_amount',
       'file',
     ]);
-    expect(schema.properties.file).toEqual(
+    expect(schema.properties?.file).toEqual(
       expect.objectContaining({
         type: 'string',
         format: 'binary',
       }),
     );
-    expect(schema.properties.proof_urls).toBeUndefined();
-    expect(schema.properties.proof_images).toBeUndefined();
+    expect(schema.properties?.proof_urls).toBeUndefined();
+    expect(schema.properties?.proof_images).toBeUndefined();
   });
 
   it.each([
     ['receipt.pdf', 'application/pdf'],
     ['photo.jpg', 'image/jpeg'],
-    ['sheet.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'],
+    [
+      'sheet.xlsx',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    ],
     ['notes.txt', 'text/plain'],
     ['clip.mp4', 'video/mp4'],
     ['raw.bin', 'application/octet-stream'],
