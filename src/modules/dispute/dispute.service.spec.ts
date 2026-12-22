@@ -103,19 +103,29 @@ describe('DisputeService', () => {
       dispute_type: DisputeType.TollDispute,
       claimed_amount: 500.0,
       description: 'Expressway toll charge',
-      proof_urls: ['https://s3.amazonaws.com/receipt.jpg'],
     };
+
+    const mockProofFile = {
+      buffer: Buffer.from('proof-binary'),
+      originalname: 'receipt.pdf',
+      mimetype: 'application/pdf',
+      size: 12,
+    } as Express.Multer.File;
 
     it('should throw ForbiddenException if caller is not a Vendor or Admin', async () => {
       const driverCaller: JwtPayload = { id: 5, type: Role.Driver, email: 'd@t.com' };
-      await expect(service.createDispute(validDto, driverCaller)).rejects.toThrow(
+      await expect(
+        service.createDispute(validDto, driverCaller, mockProofFile),
+      ).rejects.toThrow(
         ForbiddenException,
       );
     });
 
     it('should throw NotFoundException if order does not exist', async () => {
       prisma.order.findUnique.mockResolvedValue(null);
-      await expect(service.createDispute(validDto, vendorCaller)).rejects.toThrow(
+      await expect(
+        service.createDispute(validDto, vendorCaller, mockProofFile),
+      ).rejects.toThrow(
         NotFoundException,
       );
     });
@@ -128,7 +138,9 @@ describe('DisputeService', () => {
         status: OrderStatus.Completed,
       });
 
-      await expect(service.createDispute(validDto, vendorCaller)).rejects.toThrow(
+      await expect(
+        service.createDispute(validDto, vendorCaller, mockProofFile),
+      ).rejects.toThrow(
         ForbiddenException,
       );
     });
@@ -141,7 +153,9 @@ describe('DisputeService', () => {
         status: OrderStatus.InProgress,
       });
 
-      await expect(service.createDispute(validDto, vendorCaller)).rejects.toThrow(
+      await expect(
+        service.createDispute(validDto, vendorCaller, mockProofFile),
+      ).rejects.toThrow(
         BadRequestException,
       );
     });
@@ -159,7 +173,9 @@ describe('DisputeService', () => {
         status: 'PendingApproval',
       });
 
-      await expect(service.createDispute(validDto, vendorCaller)).rejects.toThrow(
+      await expect(
+        service.createDispute(validDto, vendorCaller, mockProofFile),
+      ).rejects.toThrow(
         /Dispute window for Order #100 .* is closed/,
       );
     });
@@ -180,12 +196,39 @@ describe('DisputeService', () => {
         current_step: DisputeStep.Resolution,
       });
 
-      await expect(service.createDispute(validDto, vendorCaller)).rejects.toThrow(
+      await expect(
+        service.createDispute(validDto, vendorCaller, mockProofFile),
+      ).rejects.toThrow(
         /already PendingResolution at step Resolution/,
       );
     });
 
-    it('should successfully create dispute with DSP formatted ID and audit log', async () => {
+    it('should throw BadRequestException if proof file is missing or empty', async () => {
+      prisma.order.findUnique.mockResolvedValue({
+        id: 100,
+        formated_id: 'ORD0000100',
+        vendor_id: 10,
+        status: OrderStatus.Completed,
+      });
+      prisma.consent_request.findFirst.mockResolvedValue(null);
+      prisma.dispute_request.findFirst.mockResolvedValue(null);
+
+      await expect(
+        service.createDispute(validDto, vendorCaller),
+      ).rejects.toThrow(BadRequestException);
+
+      await expect(
+        service.createDispute(validDto, vendorCaller, {
+          ...mockProofFile,
+          buffer: Buffer.alloc(0),
+          size: 0,
+        }),
+      ).rejects.toThrow(BadRequestException);
+
+      expect(storageService.uploadFileAsync).not.toHaveBeenCalled();
+    });
+
+    it('should successfully create dispute with single uploaded proof file of any format', async () => {
       prisma.order.findUnique.mockResolvedValue({
         id: 100,
         formated_id: 'ORD0000100',
@@ -203,15 +246,39 @@ describe('DisputeService', () => {
         vendor_id: 10,
         dispute_type: DisputeType.TollDispute,
         claimed_amount: 500.0,
-        resolved_amount: 500.0,
+        resolved_amount: null,
+        proof_urls: ['https://s3.amazonaws.com/towchen-bucket/disputes/toll_proof.jpg'],
         status: DisputeStatus.PendingResolution,
         current_step: DisputeStep.Resolution,
       });
 
-      const result = await service.createDispute(validDto, vendorCaller);
+      const spreadsheetFile = {
+        buffer: Buffer.from('col1,col2\n1,500'),
+        originalname: 'toll-report.csv',
+        mimetype: 'text/csv',
+        size: 15,
+      } as Express.Multer.File;
+
+      const result = await service.createDispute(validDto, vendorCaller, spreadsheetFile);
 
       expect(result.id).toBe(42);
       expect(result.formated_id).toBe('DSP0000042');
+      expect(storageService.uploadFileAsync).toHaveBeenCalledTimes(1);
+      expect(storageService.uploadFileAsync).toHaveBeenCalledWith(
+        expect.objectContaining({
+          originalName: 'toll-report.csv',
+          mimeType: 'text/csv',
+          size: 15,
+          folderPath: expect.stringMatching(/^disputes\/proofs\//),
+        }),
+      );
+      expect(prisma.dispute_request.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            proof_urls: ['https://s3.amazonaws.com/towchen-bucket/disputes/toll_proof.jpg'],
+          }),
+        }),
+      );
       expect(prisma.dispute_audit_log.create).toHaveBeenCalledWith(
         expect.objectContaining({
           data: expect.objectContaining({
@@ -219,6 +286,9 @@ describe('DisputeService', () => {
             step: DisputeStep.Resolution,
             action: DisputeAction.Submit,
             claimed_amount: 500.0,
+            metadata: expect.objectContaining({
+              proof_count: 1,
+            }),
           }),
         }),
       );

@@ -95,7 +95,7 @@ export class DisputeService {
   async createDispute(
     dto: CreateDisputeDto,
     caller: JwtPayload,
-    files?: Express.Multer.File[],
+    file?: Express.Multer.File,
   ) {
     // 1. Resolve vendor identity
     let vendorId: number;
@@ -183,27 +183,14 @@ export class DisputeService {
       );
     }
 
-    // 6. Handle file uploads to S3
-    const proofUrls: string[] = dto.proof_urls ? [...dto.proof_urls] : [];
-    if (files && files.length > 0) {
-      const uploadTasks = files.map((file, index) =>
-        this.storageService.uploadFileAsync({
-          buffer: file.buffer,
-          originalName: file.originalname,
-          mimeType: file.mimetype,
-          size: file.size,
-          folderPath: `disputes/proofs/${randomUUID()}/${index}`,
-        }),
-      );
-      const uploadedFiles = await Promise.all(uploadTasks);
-      proofUrls.push(...uploadedFiles.map((f) => f.url));
-    }
-
-    if (proofUrls.length === 0) {
+    // 6. Validate and upload single proof file (any format) to cloud storage
+    const uploadedProofUrl = await this.uploadDisputeFile(file, 'proofs');
+    if (!uploadedProofUrl) {
       throw new BadRequestException(
-        'At least one proof document / receipt image is required to raise a dispute.',
+        'A proof file is required to raise a dispute.',
       );
     }
+    const proofUrls: string[] = [uploadedProofUrl];
 
     // 7. Atomic creation in Database Transaction
     return this.prisma.$transaction(async (tx) => {
@@ -314,7 +301,7 @@ export class DisputeService {
       );
     }
 
-    const uploadedFileUrl = await this.uploadAuditFile(file);
+    const uploadedFileUrl = await this.uploadDisputeFile(file, 'audit-files');
 
     return this.prisma.$transaction(async (tx) => {
       const updated = await tx.dispute_request.update({
@@ -408,7 +395,7 @@ export class DisputeService {
       }
     }
 
-    const uploadedFileUrl = await this.uploadAuditFile(file);
+    const uploadedFileUrl = await this.uploadDisputeFile(file, 'audit-files');
 
     return this.prisma.$transaction(async (tx) => {
       const updated = await tx.dispute_request.update({
@@ -570,7 +557,7 @@ export class DisputeService {
       }
     }
 
-    const uploadedFileUrl = await this.uploadAuditFile(file);
+    const uploadedFileUrl = await this.uploadDisputeFile(file, 'audit-files');
 
     return this.prisma.$transaction(async (tx) => {
       const now = new Date();
@@ -843,18 +830,21 @@ export class DisputeService {
   }
 
   /**
-   * Uploads an optional audit log attachment to cloud storage.
+   * Uploads a dispute proof or audit log file (any format) to cloud storage.
    */
-  private async uploadAuditFile(file?: Express.Multer.File): Promise<string | null> {
+  private async uploadDisputeFile(
+    file: Express.Multer.File | undefined,
+    folderPrefix: 'proofs' | 'audit-files',
+  ): Promise<string | null> {
     if (!file?.buffer || file.buffer.length === 0) {
       return null;
     }
     const uploaded = await this.storageService.uploadFileAsync({
       buffer: file.buffer,
       originalName: file.originalname,
-      mimeType: file.mimetype,
+      mimeType: file.mimetype || 'application/octet-stream',
       size: file.size,
-      folderPath: `disputes/audit-files/${randomUUID()}`,
+      folderPath: `disputes/${folderPrefix}/${randomUUID()}`,
     });
     return uploaded.url;
   }

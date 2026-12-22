@@ -9,11 +9,10 @@ import {
   UseGuards,
   UseInterceptors,
   UploadedFile,
-  UploadedFiles,
   HttpCode,
   HttpStatus,
 } from '@nestjs/common';
-import { FileInterceptor, FilesInterceptor } from '@nestjs/platform-express';
+import { FileInterceptor } from '@nestjs/platform-express';
 import {
   ApiTags,
   ApiOperation,
@@ -38,7 +37,7 @@ import { JwtAuthGuard } from 'src/services/jwt/guards/jwt-auth.guard';
 import { DisputeRoleGuard } from './guards/dispute-role.guard';
 import { RequireDisputeRole } from './decorators/require-dispute-role.decorator';
 import { CallerService } from 'src/services/jwt/caller.service';
-import { DisputeRole, Role } from '@prisma/client';
+import { DisputeRole, DisputeType, Role } from '@prisma/client';
 import { ApiResponseDto } from 'src/core/response/decorators/api-response-dto.decorator';
 import { ResponseDto } from 'src/core/response/dto/response.dto';
 
@@ -57,8 +56,8 @@ export class DisputeController {
   // ─────────────────────────────────────────────────────────────────────────
 
   @Post()
-  @ApiConsumes('multipart/form-data', 'application/json')
-  @UseInterceptors(FilesInterceptor('proof_images', 5))
+  @ApiConsumes('multipart/form-data')
+  @UseInterceptors(FileInterceptor('file'))
   @ApiOperation({
     summary: 'Step 1: Submit a dispute request (Vendor only)',
     description:
@@ -75,15 +74,49 @@ export class DisputeController {
       '- Order must have status `Completed`.\n' +
       '- Blocks creation if order closure consent has already been generated in CMS.\n' +
       '- Pauses automated CMS OrderClosure while dispute is in progress.\n' +
-      '- Direct multipart file upload under `proof_images` or JSON with `proof_urls`.',
+      '- Proof document must be uploaded as a single file (any format) under `file` via `multipart/form-data`.',
+  })
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['order_id', 'dispute_type', 'claimed_amount', 'file'],
+      properties: {
+        order_id: {
+          type: 'integer',
+          example: 1,
+          description: 'Numeric ID of the completed order being disputed',
+        },
+        dispute_type: {
+          type: 'string',
+          enum: Object.values(DisputeType),
+          example: DisputeType.TollDispute,
+          description: 'Classification of the dispute',
+        },
+        claimed_amount: {
+          type: 'number',
+          example: 500,
+          description: 'Amount demanded by the vendor (e.g. ₹500 for toll)',
+        },
+        description: {
+          type: 'string',
+          example: 'Toll paid at Mumbai-Pune Expressway toll plaza during vehicle transit.',
+          description: 'Detailed explanation or remarks from the vendor',
+        },
+        file: {
+          type: 'string',
+          format: 'binary',
+          description: 'Single proof file of any format (image, PDF, document, etc.)',
+        },
+      },
+    },
   })
   @ApiResponseDto(DisputeResponseDto, false, 201)
   async createDispute(
     @Body() dto: CreateDisputeDto,
-    @UploadedFiles() files?: Express.Multer.File[],
+    @UploadedFile() file?: Express.Multer.File,
   ): Promise<ResponseDto<any>> {
     const caller = this.callerService.getCaller();
-    const result = await this.disputeService.createDispute(dto, caller, files);
+    const result = await this.disputeService.createDispute(dto, caller, file);
     return ResponseDto.created(
       'Dispute request submitted successfully. Pending Step 2 Resolution.',
       result,
