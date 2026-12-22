@@ -12,7 +12,7 @@ import {
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { OrderService } from './order.service';
-import { VendorOrderFilterDto } from './dto/vendor-order-filter.dto';
+import { VendorOrderListFilterDto } from './dto/vendor-order-filter.dto';
 import {
   PaginatedOrderListResponseDto,
   OrderListItemDto,
@@ -64,6 +64,7 @@ export class VendorOrderController {
       'Provides a paginated, searchable order list for the Vendor Portal.\n\n' +
       '**Security Note:** Automatically scoped to the authenticated vendor.\n' +
       'A vendor can never see another vendor\'s orders.\n\n' +
+      '- Tab filter `active_tab` (`New`, `Assigned`, `InProgress`, `Completed`, `Closed`; also accepts `Inprogress`)\n' +
       '- Universal text `search` (order ID, vehicle reg, customer, driver, address)\n' +
       '- Sorted automatically by latest order (`id: desc`)\n' +
       '- Pagination (`page`, optional `limit` defaulting to 30)',
@@ -71,7 +72,7 @@ export class VendorOrderController {
   @ApiResponseDto(PaginatedOrderListResponseDto, false, 200)
   async getOrderList(
     @Req() req: any,
-    @Body() filterDto: VendorOrderFilterDto,
+    @Body() filterDto: VendorOrderListFilterDto,
   ): Promise<ResponseDto<PaginatedOrderListResponseDto>> {
     const vendorId = req.user?.id || this._callerService.getUserId();
     const result = await this._orderService.getVendorOrderListAsync(
