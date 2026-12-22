@@ -6,50 +6,42 @@ import { PrismaService } from 'src/core/prisma/prisma.service';
 import { CallerService } from 'src/services/jwt/caller.service';
 import { JwtAuthGuard } from 'src/services/jwt/guards/jwt-auth.guard';
 import { VendorGuard } from 'src/services/jwt/guards/vendor.guard';
-import { AdminGuard } from 'src/services/jwt/guards/admin.guard';
 import { StorageService } from 'src/services/storage/storage.service';
 import { DispatchService } from '../dispatch/dispatch.service';
 import { WalletService } from '../wallet/wallet.service';
-import { AdminOrderController } from './admin-order.controller';
-import { VendorOrderSearchDto } from './dto/vendor-order-search.dto';
+import { VendorOrderFilterDto } from './dto/vendor-order-filter.dto';
 import { OrderActivityService } from './order-activity.service';
-import { OrderController } from './order.controller';
 import { OrderCreationService } from './order-creation.service';
 import { OrderNotificationService } from './order-notification.service';
 import { OrderService } from './order.service';
 import { VendorOrderController } from './vendor-order.controller';
 
-type FindManyArgs = {
+type CountArgs = {
   where: {
-    vendor_id?: number;
+    vendor_id: number;
     AND?: Array<{ OR: Array<Record<string, unknown>> }>;
     status?: unknown;
     locations?: unknown;
   };
-  skip?: number;
-  take?: number;
-  orderBy: Record<string, string>;
 };
 
-describe('Vendor order list (search-only)', () => {
+describe('Vendor order list (page, limit, and search)', () => {
   let moduleRef: TestingModule;
   let controller: VendorOrderController;
   let orderService: OrderService;
   let prismaMock: {
     order: {
-      count: jest.Mock<Promise<number>, [Record<string, unknown>]>;
-      findMany: jest.Mock<Promise<unknown[]>, [FindManyArgs]>;
+      count: jest.Mock<Promise<number>, [CountArgs]>;
+      findMany: jest.Mock<Promise<unknown[]>, [Record<string, unknown>]>;
     };
   };
 
   beforeEach(async () => {
     prismaMock = {
       order: {
-        count: jest
-          .fn<Promise<number>, [Record<string, unknown>]>()
-          .mockResolvedValue(1),
+        count: jest.fn<Promise<number>, [CountArgs]>().mockResolvedValue(1),
         findMany: jest
-          .fn<Promise<unknown[]>, [FindManyArgs]>()
+          .fn<Promise<unknown[]>, [Record<string, unknown>]>()
           .mockResolvedValue([
             {
               id: 101,
@@ -90,7 +82,7 @@ describe('Vendor order list (search-only)', () => {
     };
 
     moduleRef = await Test.createTestingModule({
-      controllers: [VendorOrderController, OrderController, AdminOrderController],
+      controllers: [VendorOrderController],
       providers: [
         OrderService,
         { provide: PrismaService, useValue: prismaMock },
@@ -107,8 +99,6 @@ describe('Vendor order list (search-only)', () => {
       .useValue({ canActivate: () => true })
       .overrideGuard(VendorGuard)
       .useValue({ canActivate: () => true })
-      .overrideGuard(AdminGuard)
-      .useValue({ canActivate: () => true })
       .compile();
 
     controller = moduleRef.get<VendorOrderController>(VendorOrderController);
@@ -119,7 +109,7 @@ describe('Vendor order list (search-only)', () => {
     await moduleRef.close();
   });
 
-  it('exposes only search in OpenAPI schema for POST /vendor/order/list while keeping page and limit on other list endpoints', async () => {
+  it('exposes page, limit, and search in OpenAPI schema for POST /vendor/order/list', async () => {
     const app = moduleRef.createNestApplication();
     await app.init();
 
@@ -142,33 +132,16 @@ describe('Vendor order list (search-only)', () => {
         )?.properties ?? {},
       );
 
-      expect(vendorListProps).toEqual(['search']);
-
-      const orderVendorListRef =
-        (
-          document.paths['/order/vendor/list']?.post?.requestBody as
-            | { content?: Record<string, { schema?: { $ref?: string } }> }
-            | undefined
-        )?.content?.['application/json']?.schema?.$ref ?? '';
-      const orderVendorListSchemaName =
-        orderVendorListRef.split('/').pop() ?? '';
-      const orderVendorListProps = Object.keys(
-        (
-          document.components?.schemas?.[orderVendorListSchemaName] as
-            | { properties?: Record<string, unknown> }
-            | undefined
-        )?.properties ?? {},
-      );
-
-      expect(orderVendorListProps).toEqual(
+      expect(vendorListProps).toEqual(
         expect.arrayContaining(['page', 'limit', 'search']),
       );
+      expect(vendorListProps).toHaveLength(3);
     } finally {
       await app.close();
     }
   });
 
-  it('keeps only search on VendorOrderSearchDto and strips page, limit, and legacy filters', async () => {
+  it('keeps only page, limit, and search on VendorOrderFilterDto', async () => {
     const pipe = new ValidationPipe({ transform: true, whitelist: true });
 
     const transformed = (await pipe.transform(
@@ -180,48 +153,60 @@ describe('Vendor order list (search-only)', () => {
         type: OrderType.Standard,
         driver_id: 12,
         vehicle_id: 8,
+        service_id: 1,
+        sub_service_id: 2,
+        date_filter_by: 'created_at',
+        start_date: '2026-01-01',
+        end_date: '2026-12-31',
         city: 'Mumbai',
+        state: 'Maharashtra',
+        pincode: '400001',
+        min_amount: 500,
+        max_amount: 5000,
       },
-      { type: 'body', metatype: VendorOrderSearchDto },
-    )) as VendorOrderSearchDto;
+      { type: 'body', metatype: VendorOrderFilterDto },
+    )) as VendorOrderFilterDto;
 
     expect(transformed).toEqual({
+      page: 2,
+      limit: 15,
       search: 'ORD-101',
     });
   });
 
-  it('normalizes blank search to undefined on VendorOrderSearchDto', async () => {
+  it('normalizes blank search to undefined on VendorOrderFilterDto', async () => {
     const pipe = new ValidationPipe({ transform: true, whitelist: true });
 
     const transformed = (await pipe.transform(
       { search: '   ' },
-      { type: 'body', metatype: VendorOrderSearchDto },
-    )) as VendorOrderSearchDto;
+      { type: 'body', metatype: VendorOrderFilterDto },
+    )) as VendorOrderFilterDto;
 
     expect(transformed).toEqual({
+      page: 1,
+      limit: 30,
       search: undefined,
     });
   });
 
-  it('queries all matching vendor orders without skip/take, scoped to vendorId using only search', async () => {
+  it('queries vendor orders strictly scoped to vendorId using only search and pagination', async () => {
     const req = { user: { id: 7 } };
     const result = await controller.getOrderList(req, {
+      page: 1,
+      limit: 10,
       search: 'MH 01',
-    });
+      status: OrderStatus.Completed,
+      city: 'Mumbai',
+    } as VendorOrderFilterDto);
 
-    expect(prismaMock.order.count).not.toHaveBeenCalled();
-    expect(prismaMock.order.findMany).toHaveBeenCalledTimes(1);
-    const findArgs = prismaMock.order.findMany.mock.calls[0][0];
+    expect(prismaMock.order.count).toHaveBeenCalledTimes(1);
+    const countArgs = prismaMock.order.count.mock.calls[0][0];
 
-    expect(findArgs.where.vendor_id).toBe(7);
-    expect(findArgs.where.status).toBeUndefined();
-    expect(findArgs.where.locations).toBeUndefined();
-    expect(findArgs.skip).toBeUndefined();
-    expect(findArgs.take).toBeUndefined();
-    expect(findArgs.orderBy).toEqual({ id: 'desc' });
-    expect(findArgs.where.AND).toHaveLength(1);
-
-    const orList = findArgs.where.AND![0].OR;
+    expect(countArgs.where.vendor_id).toBe(7);
+    expect(countArgs.where.status).toBeUndefined();
+    expect(countArgs.where.locations).toBeUndefined();
+    expect(countArgs.where.AND).toHaveLength(1);
+    const orList = countArgs.where.AND![0].OR;
     expect(orList.some((cond) => 'vendor' in cond)).toBe(false);
     expect(
       orList.some(
@@ -231,36 +216,29 @@ describe('Vendor order list (search-only)', () => {
       ),
     ).toBe(true);
 
+    expect(prismaMock.order.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: countArgs.where,
+        skip: 0,
+        take: 10,
+        orderBy: { id: 'desc' },
+      }),
+    );
+
     expect(result.is_success).toBe(true);
     expect(result.data?.items).toHaveLength(1);
     expect(result.data?.pagination).toEqual({
       page: 1,
-      limit: 1,
+      limit: 10,
       total: 1,
       total_pages: 1,
     });
   });
 
-  it('omits search AND clause when search is not provided on search-only endpoint', async () => {
-    await orderService.getVendorOrderSearchListAsync(7, {});
+  it('omits search AND clause when search is not provided', async () => {
+    await orderService.getVendorOrderListAsync(7, {});
 
-    const findArgs = prismaMock.order.findMany.mock.calls[0][0];
-    expect(findArgs.where).toEqual({ vendor_id: 7 });
-    expect(findArgs.skip).toBeUndefined();
-    expect(findArgs.take).toBeUndefined();
-  });
-
-  it('retains pagination for getVendorOrderListAsync used by POST /order/vendor/list', async () => {
-    await orderService.getVendorOrderListAsync(7, { page: 2, limit: 10 });
-
-    expect(prismaMock.order.count).toHaveBeenCalledTimes(1);
-    expect(prismaMock.order.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { vendor_id: 7 },
-        skip: 10,
-        take: 10,
-        orderBy: { id: 'desc' },
-      }),
-    );
+    const countArgs = prismaMock.order.count.mock.calls[0][0];
+    expect(countArgs.where).toEqual({ vendor_id: 7 });
   });
 });
