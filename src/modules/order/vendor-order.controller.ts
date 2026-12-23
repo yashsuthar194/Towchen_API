@@ -34,6 +34,10 @@ export class VendorOrderController {
     private readonly _callerService: CallerService,
   ) {}
 
+  private _resolveVendorId(req?: { user?: { id?: number } }): number {
+    return req?.user?.id ?? this._callerService.getUserId();
+  }
+
   /**
    * GET /vendor/order/scheduled
    * Returns list of scheduled orders assigned to the authenticated vendor fleet.
@@ -46,8 +50,10 @@ export class VendorOrderController {
       '⚠️ Automatically scoped to the authenticated vendor.',
   })
   @ApiResponseDto(OrderListItemDto, true, 200)
-  async getScheduledOrders(@Req() req: any): Promise<ResponseDto<OrderListItemDto[]>> {
-    const vendorId = req.user?.id || this._callerService.getUserId();
+  async getScheduledOrders(
+    @Req() req: { user?: { id?: number } },
+  ): Promise<ResponseDto<OrderListItemDto[]>> {
+    const vendorId = this._resolveVendorId(req);
     const orders = await this._orderService.getVendorScheduledOrdersAsync(vendorId);
     return ResponseDto.retrieved('Vendor scheduled orders retrieved successfully', orders);
   }
@@ -62,8 +68,8 @@ export class VendorOrderController {
     summary: 'Get paginated list of vendor orders (Vendor only)',
     description:
       'Provides a paginated, searchable order list for the Vendor Portal.\n\n' +
-      '**Security Note:** Automatically scoped to the authenticated vendor.\n' +
-      'A vendor can never see another vendor\'s orders.\n\n' +
+      "**Security Note:** Automatically scoped to the authenticated vendor.\n" +
+      "A vendor can never see another vendor's orders.\n\n" +
       '- Tab filter `active_tab` (`New`, `Assigned`, `InProgress`, `Completed`, `Closed`; also accepts `Inprogress`)\n' +
       '- Universal text `search` (order ID, vehicle reg, customer, driver, address)\n' +
       '- Sorted automatically by latest order (`id: desc`)\n' +
@@ -71,10 +77,10 @@ export class VendorOrderController {
   })
   @ApiResponseDto(PaginatedOrderListResponseDto, false, 200)
   async getOrderList(
-    @Req() req: any,
+    @Req() req: { user?: { id?: number } },
     @Body() filterDto: VendorOrderListFilterDto,
   ): Promise<ResponseDto<PaginatedOrderListResponseDto>> {
-    const vendorId = req.user?.id || this._callerService.getUserId();
+    const vendorId = this._resolveVendorId(req);
     const result = await this._orderService.getVendorOrderListAsync(
       vendorId,
       filterDto,
@@ -94,10 +100,10 @@ export class VendorOrderController {
   })
   @ApiResponseDto(OrderDetailDto, false, 200)
   async getOrderById(
-    @Req() req: any,
+    @Req() req: { user?: { id?: number } },
     @Param('id', ParseIntPipe) id: number,
   ): Promise<ResponseDto<OrderDetailDto>> {
-    const vendorId = req.user?.id || this._callerService.getUserId();
+    const vendorId = this._resolveVendorId(req);
     const order = await this._orderService.getVendorOrderByIdAsync(vendorId, id);
     return ResponseDto.retrieved('Vendor order details retrieved successfully', order);
   }

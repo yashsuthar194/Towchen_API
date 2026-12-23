@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { OrderStatus, OrderType, LocationType, OrderOtpType } from '@prisma/client';
+import { OrderStatus, OrderType, LocationType, OrderOtpType, Role } from '@prisma/client';
 import { ServiceDto, SubServiceDto } from '../../vendor/dto/service.dto';
 import {
   CustomerDetailDto,
@@ -133,7 +133,19 @@ export class OrderDetailDto {
   start_time?: Date | null;
 
   @ApiPropertyOptional({ nullable: true })
+  pickup_time?: Date | null;
+
+  @ApiPropertyOptional({ nullable: true })
   completion_time?: Date | null;
+
+  @ApiPropertyOptional({ enum: Role, nullable: true })
+  completed_by_role?: Role | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  completed_by_id?: number | null;
+
+  @ApiPropertyOptional({ default: false })
+  is_completed_by_vendor?: boolean;
 
   @ApiPropertyOptional({ nullable: true })
   cancel_reason?: string | null;
@@ -152,6 +164,15 @@ export class OrderDetailDto {
 
   @ApiPropertyOptional({ type: [String] })
   dropoff_images?: string[];
+
+  @ApiPropertyOptional({ type: [String] })
+  job_card_images?: string[];
+
+  @ApiPropertyOptional({ type: [String] })
+  damage_images?: string[];
+
+  @ApiPropertyOptional({ type: [String] })
+  handover_images?: string[];
 
   @ApiPropertyOptional()
   is_physical_vcrf_for_pickup?: boolean;

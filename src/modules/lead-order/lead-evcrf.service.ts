@@ -55,7 +55,7 @@ export class LeadEvcrfService {
     }
 
     // Upload images (only if provided)
-    const folder = `lead-evcrf/\/pickup`;
+    const folder = `lead-evcrf/${leadOrderId}/pickup`;
 
     const odometerUpload = files.odometer_image?.[0]
       ? await this._storageService.uploadFileAsync({
@@ -187,7 +187,7 @@ export class LeadEvcrfService {
     if (!files.handover_image?.[0]) throw new BadRequestException('handover_image file is required');
     if (!files.handover_signature?.[0]) throw new BadRequestException('handover_signature file is required');
 
-    const folder = `lead-evcrf/\/dropoff`;
+    const folder = `lead-evcrf/${leadOrderId}/dropoff`;
 
     const [imageUpload, signUpload] = await Promise.all([
       this._storageService.uploadFileAsync({

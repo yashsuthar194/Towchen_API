@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { OrderStatus, LeadStatus } from '@prisma/client';
+import { OrderStatus, LeadStatus, Role } from '@prisma/client';
 
 export class LeadOrderDetailDto {
   @ApiProperty({ example: 1 })
@@ -52,6 +52,60 @@ export class LeadOrderDetailDto {
 
   @ApiPropertyOptional({ description: 'Job card type used (VCRF or EVCRF)', example: 'VCRF', enum: ['VCRF', 'EVCRF'], nullable: true })
   job_card_type?: string | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  assign_time?: Date | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  start_time?: Date | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  pickup_time?: Date | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  completion_time?: Date | null;
+
+  @ApiPropertyOptional({ enum: Role, nullable: true })
+  completed_by_role?: Role | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  completed_by_id?: number | null;
+
+  @ApiPropertyOptional({ default: false })
+  is_completed_by_vendor?: boolean;
+
+  @ApiPropertyOptional({ nullable: true })
+  remarks?: string | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  cancel_reason?: string | null;
+
+  @ApiPropertyOptional({ type: [String] })
+  pre_booked_images?: string[];
+
+  @ApiPropertyOptional({ type: [String] })
+  pre_pickup_images?: string[];
+
+  @ApiPropertyOptional({ type: [String] })
+  post_pickup_images?: string[];
+
+  @ApiPropertyOptional({ type: [String] })
+  dropoff_images?: string[];
+
+  @ApiPropertyOptional({ type: [String] })
+  job_card_images?: string[];
+
+  @ApiPropertyOptional({ type: [String] })
+  damage_images?: string[];
+
+  @ApiPropertyOptional({ type: [String] })
+  handover_images?: string[];
+
+  @ApiPropertyOptional()
+  created_at?: Date;
+
+  @ApiPropertyOptional()
+  updated_at?: Date;
 
   @ApiPropertyOptional()
   customer?: any;

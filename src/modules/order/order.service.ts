@@ -2,7 +2,9 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  ForbiddenException,
   InternalServerErrorException,
+  Logger,
 } from '@nestjs/common';
 import { PrismaService } from '../../core/prisma/prisma.service';
 import { CreateOrderDto } from './dto/create-order.dto';
@@ -37,15 +39,61 @@ import {
   OrderListItemDto,
 } from './dto/order-list-response.dto';
 import { ReassignOrderDriverDto } from './dto/reassign-order-driver.dto';
+import {
+  DeleteFulfillmentImagesDto,
+  SaveVendorFulfillmentDto,
+  UpdateVendorFulfillmentTimestampsDto,
+  VendorCompleteFulfillmentDto,
+  VendorFulfillmentImageMutationResponseDto,
+} from './dto/vendor-fulfillment.dto';
 import { OrderActivityService } from './order-activity.service';
 import { getStaticOrderDetail999 } from './mocks/static-order-detail.mock';
 import {
   buildPaginationMeta,
   normalizePagination,
 } from 'src/core/utils/query-filter.util';
+import {
+  FULFILLMENT_CATEGORY_META,
+  UploadedFulfillmentFilesMap,
+  VendorFulfillmentImageCategory,
+  buildAggregatedFulfillmentMedia,
+  buildImageRemovalPlan,
+  buildMultiCategoryRemovalPlan,
+  dedupeNonEmptyStrings,
+  deleteUnusedStorageFilesBestEffort,
+  getCategoryImagesFromRecord,
+  mergeBatchFulfillmentArrayUpdates,
+  normalizeDeleteImageUrls,
+  parseFulfillmentImageCategory,
+  parseOptionalFulfillmentDate,
+  uploadVendorBatchImages,
+  uploadVendorCategoryImages,
+  validateFulfillmentTimeline,
+} from 'src/shared/helper/vendor-fulfillment.helper';
+
+const VENDOR_EDITABLE_ORDER_STATUSES: readonly OrderStatus[] = [
+  OrderStatus.Assigned,
+  OrderStatus.OtpPending,
+  OrderStatus.InProgress,
+  OrderStatus.Completed,
+];
+
+const VENDOR_COMPLETABLE_ORDER_STATUSES: readonly OrderStatus[] = [
+  OrderStatus.Assigned,
+  OrderStatus.OtpPending,
+  OrderStatus.InProgress,
+];
+
+const TERMINAL_OTP_ORDER_STATUSES: readonly OrderStatus[] = [
+  OrderStatus.Completed,
+  OrderStatus.Closed,
+  OrderStatus.Cancelled,
+];
 
 @Injectable()
 export class OrderService {
+  private readonly _logger = new Logger(OrderService.name);
+
   constructor(
     private readonly _prisma: PrismaService,
     private readonly _callerService: CallerService,
@@ -81,6 +129,12 @@ export class OrderService {
     if (order.driver_id !== driverId) {
       throw new BadRequestException(
         'You are not the assigned driver for this order',
+      );
+    }
+
+    if (TERMINAL_OTP_ORDER_STATUSES.includes(order.status)) {
+      throw new BadRequestException(
+        `Cannot send OTP for an order in ${order.status.toLowerCase()} status`,
       );
     }
 
@@ -156,6 +210,12 @@ export class OrderService {
       );
     }
 
+    if (TERMINAL_OTP_ORDER_STATUSES.includes(order.status)) {
+      throw new BadRequestException(
+        `Cannot verify OTP for an order in ${order.status.toLowerCase()} status`,
+      );
+    }
+
     const otpRecord = await this._prisma.order_otp.findUnique({
       where: {
         order_id_type: {
@@ -200,6 +260,8 @@ export class OrderService {
       updateData.start_time = new Date();
     } else {
       updateData.completion_time = new Date();
+      updateData.completed_by_role = Role.Driver;
+      updateData.completed_by_id = driverId;
     }
 
     await this._prisma.$transaction(async (tx) => {
@@ -340,55 +402,14 @@ export class OrderService {
 
     const order = await this._prisma.order.findUnique({
       where: { id },
-      include: {
-        locations: true,
-        customer: true,
-        customer_vehicle: true,
-        driver: true,
-        vehicle: true,
-        vendor: true,
-        service: true,
-        sub_service: true,
-        voucher: {
-          include: {
-            creator: {
-              select: {
-                id: true,
-                formated_id: true,
-                full_name: true,
-                email: true,
-                number: true,
-              },
-            },
-          },
-        },
-        scheduled_order: true,
-        pickup_evcrf: { include: { damages: true } },
-        dropoff_evcrf: true,
-        dispatches: {
-          orderBy: { rank: 'asc' },
-          include: {
-            vendor: {
-              select: {
-                id: true,
-                formated_id: true,
-                vendor_name: true,
-                organization_name: true,
-              },
-            },
-          },
-        },
-        reviews: true,
-      },
+      include: this._buildOrderDetailInclude(),
     });
 
     if (!order) {
       throw new NotFoundException(`Order with ID ${id} not found`);
     }
 
-    this._formatOrderDriver(order);
-
-    return order as unknown as OrderDetailDto;
+    return this._formatOrderDetail(order);
   }
 
   private async _assertOrderExists(id: number): Promise<void> {
@@ -947,9 +968,13 @@ export class OrderService {
         : 'physical_dropoff_vcrf_image';
 
     await this._prisma.$transaction(async (tx) => {
-      // If uploading a physical pickup VCRF, safely delete any existing EVCRF (and its damages via cascade)
+      // If uploading a physical VCRF, safely delete any existing EVCRF for that stage
       if (type === 'pickup') {
         await tx.pickup_evcrf.deleteMany({
+          where: { order_id: orderId },
+        });
+      } else {
+        await tx.dropoff_evcrf.deleteMany({
           where: { order_id: orderId },
         });
       }
@@ -958,7 +983,9 @@ export class OrderService {
         where: { id: orderId },
         data: {
           [fieldName]: res.url,
-          ...(type === 'pickup' && { is_physical_vcrf_for_pickup: true }),
+          ...(type === 'pickup'
+            ? { is_physical_vcrf_for_pickup: true }
+            : { is_physical_vcrf_for_dropoff: true }),
         },
       });
 
@@ -1336,7 +1363,11 @@ export class OrderService {
       assign_time: order.assign_time,
       scheduled_at: order.scheduled_order?.scheduled_at || null,
       start_time: order.start_time,
+      pickup_time: order.pickup_time ?? null,
       completion_time: order.completion_time,
+      completed_by_role: order.completed_by_role ?? null,
+      completed_by_id: order.completed_by_id ?? null,
+      is_completed_by_vendor: order.completed_by_role === Role.Vendor,
       remarks: order.remarks,
       cancel_reason: order.cancel_reason,
       job_card_type: jobCardType,
@@ -1387,22 +1418,591 @@ export class OrderService {
   async getVendorOrderByIdAsync(vendorId: number, id: number): Promise<OrderDetailDto> {
     const order = await this._prisma.order.findFirst({
       where: { id, vendor_id: vendorId },
-      include: {
-        locations: true,
-        customer: true,
-        customer_vehicle: true,
-        driver: true,
-        vehicle: true,
-        vendor: true,
-        service: true,
-        sub_service: true,
-        pickup_evcrf: true,
-        dropoff_evcrf: true,
-      },
+      include: this._buildOrderDetailInclude(),
     });
 
     if (!order) {
       throw new NotFoundException(`Order with ID ${id} not found for this vendor`);
+    }
+
+    return this._formatOrderDetail(order);
+  }
+
+  /**
+   * Uploads and appends images for a specific fulfillment card on behalf of the driver.
+   */
+  async uploadVendorOrderImagesAsync(
+    vendorId: number,
+    orderId: number,
+    rawCategory: string,
+    files: Express.Multer.File[],
+  ): Promise<VendorFulfillmentImageMutationResponseDto> {
+    const category = parseFulfillmentImageCategory(rawCategory);
+    const order = await this._assertVendorCanManageOrder(
+      vendorId,
+      orderId,
+      VENDOR_EDITABLE_ORDER_STATUSES,
+    );
+
+    const { urls: addedUrls, arrayField, label } =
+      await uploadVendorCategoryImages(
+        this._storageService,
+        'order',
+        orderId,
+        category,
+        files,
+      );
+
+    const existing = ((order as any)[arrayField] as string[]) ?? [];
+    const updatedArray = dedupeNonEmptyStrings([...existing, ...addedUrls]);
+
+    await this._prisma.$transaction(async (tx) => {
+      await tx.order.update({
+        where: { id: orderId },
+        data: { [arrayField]: updatedArray },
+      });
+
+      await this._orderActivityService.logActivitySafe(
+        {
+          orderId,
+          activityType: OrderActivityType.ImagesUploaded,
+          title: `Vendor uploaded ${addedUrls.length} ${label} image(s) (On Driver Behalf)`,
+          actorId: vendorId,
+          actorRole: Role.Vendor,
+          metadata: {
+            on_behalf_of_driver: true,
+            category,
+            count: addedUrls.length,
+            urls: addedUrls,
+          },
+        },
+        tx,
+      );
+    });
+
+    const updatedRecord = { ...order, [arrayField]: updatedArray };
+    return {
+      category,
+      urls: getCategoryImagesFromRecord(updatedRecord, category),
+      added_urls: addedUrls,
+    };
+  }
+
+  /**
+   * Deletes specific image URL(s) from a fulfillment category (including legacy VCRF/EVCRF proofs).
+   */
+  async deleteVendorOrderImagesAsync(
+    vendorId: number,
+    orderId: number,
+    rawCategory: string,
+    dto: DeleteFulfillmentImagesDto,
+  ): Promise<VendorFulfillmentImageMutationResponseDto> {
+    const category = parseFulfillmentImageCategory(rawCategory);
+    const targetUrls = normalizeDeleteImageUrls(dto);
+    const order = await this._assertVendorCanManageOrder(
+      vendorId,
+      orderId,
+      VENDOR_EDITABLE_ORDER_STATUSES,
+    );
+
+    const plan = buildImageRemovalPlan(order as any, category, targetUrls);
+    const meta = FULFILLMENT_CATEGORY_META[category];
+
+    await this._prisma.$transaction(async (tx) => {
+      if (plan.damageIdsToDelete.length > 0) {
+        await tx.pickup_evcrf_damage.deleteMany({
+          where: { id: { in: plan.damageIdsToDelete } },
+        });
+      }
+
+      if (plan.clearEvcrfHandoverImage && order.dropoff_evcrf?.id) {
+        await tx.dropoff_evcrf.update({
+          where: { id: order.dropoff_evcrf.id },
+          data: { handover_image: null },
+        });
+      }
+
+      await tx.order.update({
+        where: { id: orderId },
+        data: {
+          [plan.arrayField]: plan.nextArray,
+          ...(plan.clearPhysicalPickupVcrf && {
+            physical_pickup_vcrf_image: null,
+          }),
+          ...(plan.clearPhysicalDropoffVcrf && {
+            physical_dropoff_vcrf_image: null,
+          }),
+        },
+      });
+
+      await this._orderActivityService.logActivitySafe(
+        {
+          orderId,
+          activityType: OrderActivityType.OrderEdited,
+          title: `Vendor removed ${plan.removedUrls.length} ${meta.label} image(s)`,
+          actorId: vendorId,
+          actorRole: Role.Vendor,
+          metadata: {
+            on_behalf_of_driver: true,
+            category,
+            removed_urls: plan.removedUrls,
+          },
+        },
+        tx,
+      );
+    });
+
+    await deleteUnusedStorageFilesBestEffort(
+      this._storageService,
+      plan.removedUrls,
+      plan.remainingReferencedUrls,
+      this._logger,
+    );
+
+    const refreshed = await this._prisma.order.findUnique({
+      where: { id: orderId },
+      include: {
+        pickup_evcrf: { include: { damages: true } },
+        dropoff_evcrf: true,
+      },
+    });
+
+    return {
+      category,
+      urls: refreshed
+        ? getCategoryImagesFromRecord(refreshed as any, category)
+        : [],
+      removed_urls: plan.removedUrls,
+    };
+  }
+
+  /**
+   * Updates start_time, pickup_time, completion_time (drop_time), and remarks on behalf of the driver.
+   */
+  async updateVendorOrderTimestampsAsync(
+    vendorId: number,
+    orderId: number,
+    dto: UpdateVendorFulfillmentTimestampsDto,
+  ): Promise<OrderDetailDto> {
+    const order = await this._assertVendorCanManageOrder(
+      vendorId,
+      orderId,
+      VENDOR_EDITABLE_ORDER_STATUSES,
+    );
+
+    const startTime = parseOptionalFulfillmentDate(dto.start_time, 'start_time');
+    const pickupTime = parseOptionalFulfillmentDate(dto.pickup_time, 'pickup_time');
+    const dropTime = parseOptionalFulfillmentDate(
+      dto.drop_time ?? dto.completion_time,
+      'drop_time',
+    );
+
+    if (
+      startTime === undefined &&
+      pickupTime === undefined &&
+      dropTime === undefined &&
+      dto.remarks === undefined
+    ) {
+      throw new BadRequestException(
+        'At least one timestamp (start_time, pickup_time, drop_time) or remarks must be provided',
+      );
+    }
+
+    validateFulfillmentTimeline({
+      startTime: startTime ?? order.start_time,
+      pickupTime: pickupTime ?? order.pickup_time,
+      dropTime: dropTime ?? order.completion_time,
+    });
+
+    await this._prisma.$transaction(async (tx) => {
+      await tx.order.update({
+        where: { id: orderId },
+        data: {
+          ...(startTime !== undefined && { start_time: startTime }),
+          ...(pickupTime !== undefined && { pickup_time: pickupTime }),
+          ...(dropTime !== undefined && { completion_time: dropTime }),
+          ...(dto.remarks !== undefined && { remarks: dto.remarks }),
+        },
+      });
+
+      await this._orderActivityService.logActivitySafe(
+        {
+          orderId,
+          activityType: OrderActivityType.OrderEdited,
+          title: 'Order Timestamps Updated by Vendor',
+          remarks: dto.remarks ?? null,
+          actorId: vendorId,
+          actorRole: Role.Vendor,
+          metadata: {
+            on_behalf_of_driver: true,
+            start_time: startTime ?? order.start_time,
+            pickup_time: pickupTime ?? order.pickup_time,
+            completion_time: dropTime ?? order.completion_time,
+          },
+        },
+        tx,
+      );
+    });
+
+    return this.getVendorOrderByIdAsync(vendorId, orderId);
+  }
+
+  /**
+   * Completes an active order on behalf of a driver who did not finish the driver app steps.
+   * Records completed_by_role = Vendor, credits voucher reward once if applicable, and logs activity.
+   */
+  async completeOrderByVendorAsync(
+    vendorId: number,
+    orderId: number,
+    dto: VendorCompleteFulfillmentDto = {},
+  ): Promise<OrderDetailDto> {
+    const order = await this._assertVendorCanManageOrder(
+      vendorId,
+      orderId,
+      VENDOR_COMPLETABLE_ORDER_STATUSES,
+    );
+
+    const startTime = parseOptionalFulfillmentDate(dto.start_time, 'start_time');
+    const pickupTime = parseOptionalFulfillmentDate(dto.pickup_time, 'pickup_time');
+    const dropTime = parseOptionalFulfillmentDate(
+      dto.drop_time ?? dto.completion_time,
+      'drop_time',
+    );
+
+    const effectiveStartTime = startTime ?? order.start_time ?? null;
+    const effectivePickupTime = pickupTime ?? order.pickup_time ?? null;
+    const effectiveDropTime = dropTime ?? order.completion_time ?? new Date();
+
+    validateFulfillmentTimeline({
+      startTime: effectiveStartTime,
+      pickupTime: effectivePickupTime,
+      dropTime: effectiveDropTime,
+    });
+
+    await this._prisma.$transaction(async (tx) => {
+      const updatedOrder = await tx.order.update({
+        where: { id: orderId },
+        data: {
+          status: OrderStatus.Completed,
+          completed_by_role: Role.Vendor,
+          completed_by_id: vendorId,
+          completion_time: effectiveDropTime,
+          ...(startTime !== undefined && { start_time: startTime }),
+          ...(pickupTime !== undefined && { pickup_time: pickupTime }),
+          ...(dto.remarks !== undefined && { remarks: dto.remarks }),
+        },
+        include: {
+          voucher: true,
+        },
+      });
+
+      if (updatedOrder.voucher) {
+        await this._walletService.updateWallet(
+          updatedOrder.voucher.user_id,
+          75.0,
+          TransactionType.CREDIT,
+          tx,
+        );
+      }
+
+      await this._orderActivityService.logActivity(
+        {
+          orderId,
+          activityType: OrderActivityType.OrderCompleted,
+          title: 'Order Completed by Vendor (On Driver Behalf)',
+          remarks: dto.remarks ?? null,
+          actorId: vendorId,
+          actorRole: Role.Vendor,
+          metadata: {
+            on_behalf_of_driver: true,
+            driver_id: order.driver_id,
+            previous_status: order.status,
+            new_status: OrderStatus.Completed,
+            start_time: effectiveStartTime,
+            pickup_time: effectivePickupTime,
+            completion_time: effectiveDropTime,
+          },
+        },
+        tx,
+      );
+    });
+
+    return this.getVendorOrderByIdAsync(vendorId, orderId);
+  }
+
+  /**
+   * All-in-one Save handler for Vendor modal: updates timestamps/remarks, removes deleted URLs,
+   * appends uploads across any of the 6 image categories, and completes the order when requested.
+   */
+  async saveVendorOrderFulfillmentAsync(
+    vendorId: number,
+    orderId: number,
+    dto: SaveVendorFulfillmentDto = {},
+    filesMap?: UploadedFulfillmentFilesMap,
+  ): Promise<OrderDetailDto> {
+    const order = await this._assertVendorCanManageOrder(
+      vendorId,
+      orderId,
+      VENDOR_EDITABLE_ORDER_STATUSES,
+    );
+
+    const startTime = parseOptionalFulfillmentDate(dto.start_time, 'start_time');
+    const pickupTime = parseOptionalFulfillmentDate(dto.pickup_time, 'pickup_time');
+    const dropTime = parseOptionalFulfillmentDate(
+      dto.drop_time ?? dto.completion_time,
+      'drop_time',
+    );
+
+    const isAlreadyCompleted = order.status === OrderStatus.Completed;
+    const shouldComplete = !isAlreadyCompleted && dto.complete !== false;
+
+    const effectiveStart = startTime ?? order.start_time ?? null;
+    const effectivePickup = pickupTime ?? order.pickup_time ?? null;
+    const effectiveDrop =
+      dropTime ?? order.completion_time ?? (shouldComplete ? new Date() : null);
+
+    validateFulfillmentTimeline({
+      startTime: effectiveStart,
+      pickupTime: effectivePickup,
+      dropTime: effectiveDrop,
+    });
+
+    const hasIncomingFiles = Object.values(filesMap ?? {}).some(
+      (arr) => Array.isArray(arr) && arr.length > 0,
+    );
+    const hasDeletedUrls = (dto.deleted_urls?.length ?? 0) > 0;
+    const hasScalarEdits =
+      startTime !== undefined ||
+      pickupTime !== undefined ||
+      dropTime !== undefined ||
+      dto.remarks !== undefined;
+
+    if (!shouldComplete && !hasIncomingFiles && !hasDeletedUrls && !hasScalarEdits) {
+      throw new BadRequestException(
+        'No timestamp, remark, image upload, image deletion, or completion changes provided',
+      );
+    }
+
+    const removalPlan = buildMultiCategoryRemovalPlan(
+      order as any,
+      dto.deleted_urls ?? [],
+    );
+
+    const { uploadedByField, allUploadedUrls, uploadedCategories } =
+      await uploadVendorBatchImages(
+        this._storageService,
+        'order',
+        orderId,
+        filesMap,
+      );
+
+    const mergedArrays = mergeBatchFulfillmentArrayUpdates(
+      order as any,
+      removalPlan,
+      uploadedByField,
+    );
+
+    try {
+      await this._prisma.$transaction(async (tx) => {
+        if (removalPlan.damageIdsToDelete.length > 0) {
+          await tx.pickup_evcrf_damage.deleteMany({
+            where: { id: { in: removalPlan.damageIdsToDelete } },
+          });
+        }
+
+        if (removalPlan.clearEvcrfHandoverImage && order.dropoff_evcrf?.id) {
+          await tx.dropoff_evcrf.update({
+            where: { id: order.dropoff_evcrf.id },
+            data: { handover_image: null },
+          });
+        }
+
+        const updateData: Prisma.orderUpdateInput = {
+          ...mergedArrays,
+          ...(removalPlan.clearPhysicalPickupVcrf && {
+            physical_pickup_vcrf_image: null,
+          }),
+          ...(removalPlan.clearPhysicalDropoffVcrf && {
+            physical_dropoff_vcrf_image: null,
+          }),
+          ...(startTime !== undefined && { start_time: startTime }),
+          ...(pickupTime !== undefined && { pickup_time: pickupTime }),
+          ...(shouldComplete
+            ? { completion_time: effectiveDrop! }
+            : dropTime !== undefined
+            ? { completion_time: dropTime }
+            : {}),
+          ...(dto.remarks !== undefined && { remarks: dto.remarks }),
+          ...(shouldComplete && {
+            status: OrderStatus.Completed,
+            completed_by_role: Role.Vendor,
+            completed_by_id: vendorId,
+          }),
+        };
+
+        const updatedOrder = await tx.order.update({
+          where: { id: orderId },
+          data: updateData,
+          include: { voucher: true },
+        });
+
+        if (shouldComplete && updatedOrder.voucher) {
+          await this._walletService.updateWallet(
+            updatedOrder.voucher.user_id,
+            75.0,
+            TransactionType.CREDIT,
+            tx,
+          );
+        }
+
+        await this._orderActivityService.logActivity(
+          {
+            orderId,
+            activityType: shouldComplete
+              ? OrderActivityType.OrderCompleted
+              : OrderActivityType.OrderEdited,
+            title: shouldComplete
+              ? 'Order Completed by Vendor (On Driver Behalf)'
+              : 'Order Fulfillment Updated by Vendor',
+            remarks: dto.remarks ?? null,
+            actorId: vendorId,
+            actorRole: Role.Vendor,
+            metadata: {
+              on_behalf_of_driver: true,
+              driver_id: order.driver_id,
+              previous_status: order.status,
+              new_status: shouldComplete ? OrderStatus.Completed : order.status,
+              uploaded_categories: uploadedCategories,
+              uploaded_count: allUploadedUrls.length,
+              removed_count: removalPlan.removedUrls.length,
+              start_time: effectiveStart,
+              pickup_time: effectivePickup,
+              completion_time: effectiveDrop,
+            },
+          },
+          tx,
+        );
+      });
+    } catch (error) {
+      await deleteUnusedStorageFilesBestEffort(
+        this._storageService,
+        allUploadedUrls,
+        [],
+        this._logger,
+      );
+      throw error;
+    }
+
+    await deleteUnusedStorageFilesBestEffort(
+      this._storageService,
+      removalPlan.removedUrls,
+      [...removalPlan.remainingReferencedUrls, ...allUploadedUrls],
+      this._logger,
+    );
+
+    return this.getVendorOrderByIdAsync(vendorId, orderId);
+  }
+
+  private async _assertVendorCanManageOrder(
+    vendorId: number,
+    orderId: number,
+    allowedStatuses: readonly OrderStatus[],
+  ) {
+    const order = await this._prisma.order.findUnique({
+      where: { id: orderId },
+      include: {
+        pickup_evcrf: { include: { damages: true } },
+        dropoff_evcrf: true,
+        voucher: true,
+      },
+    });
+
+    if (!order) {
+      throw new NotFoundException(`Order with ID ${orderId} not found`);
+    }
+
+    if (order.vendor_id !== vendorId) {
+      throw new ForbiddenException(
+        'You do not have permission to manage this order',
+      );
+    }
+
+    if (!allowedStatuses.includes(order.status)) {
+      throw new BadRequestException(
+        `Order #${orderId} cannot be updated or completed in '${order.status}' status`,
+      );
+    }
+
+    return order;
+  }
+
+  private _buildOrderDetailInclude(): Prisma.orderInclude {
+    return {
+      locations: true,
+      customer: true,
+      customer_vehicle: true,
+      driver: true,
+      vehicle: true,
+      vendor: true,
+      service: true,
+      sub_service: true,
+      voucher: {
+        include: {
+          creator: {
+            select: {
+              id: true,
+              formated_id: true,
+              full_name: true,
+              email: true,
+              number: true,
+            },
+          },
+        },
+      },
+      scheduled_order: true,
+      pickup_evcrf: { include: { damages: true } },
+      dropoff_evcrf: true,
+      dispatches: {
+        orderBy: { rank: 'asc' },
+        include: {
+          vendor: {
+            select: {
+              id: true,
+              formated_id: true,
+              vendor_name: true,
+              organization_name: true,
+            },
+          },
+        },
+      },
+      reviews: true,
+    };
+  }
+
+  private _formatOrderDetail(order: any): OrderDetailDto {
+    this._formatOrderDriver(order);
+
+    const media = buildAggregatedFulfillmentMedia(order);
+    order.pre_pickup_images = media.pre_pickup_images;
+    order.post_pickup_images = media.post_pickup_images;
+    order.job_card_images = media.job_card_images;
+    order.dropoff_images = media.dropoff_images;
+    order.damage_images = media.damage_images;
+    order.handover_images = media.handover_images;
+
+    order.is_completed_by_vendor = order.completed_by_role === Role.Vendor;
+    order.job_card_type = order.pickup_evcrf
+      ? 'EVCRF'
+      : order.physical_pickup_vcrf_image || media.job_card_images.length > 0
+      ? 'VCRF'
+      : null;
+
+    if (Array.isArray(order.locations)) {
+      order.breakdown_location =
+        order.locations.find((l: any) => l.type === LocationType.Breakdown) ??
+        null;
+      order.dropoff_location =
+        order.locations.find((l: any) => l.type === LocationType.Drop) ?? null;
     }
 
     return order as unknown as OrderDetailDto;

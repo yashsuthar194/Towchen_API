@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { OrderStatus, OrderType, LocationType } from '@prisma/client';
+import { OrderStatus, OrderType, LocationType, Role } from '@prisma/client';
 
 export class OrderLocationSummaryDto {
   @ApiProperty()
@@ -223,7 +223,19 @@ export class OrderListItemDto {
   start_time?: Date | null;
 
   @ApiPropertyOptional({ nullable: true })
+  pickup_time?: Date | null;
+
+  @ApiPropertyOptional({ nullable: true })
   completion_time?: Date | null;
+
+  @ApiPropertyOptional({ enum: Role, nullable: true })
+  completed_by_role?: Role | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  completed_by_id?: number | null;
+
+  @ApiPropertyOptional({ default: false })
+  is_completed_by_vendor?: boolean;
 
   @ApiPropertyOptional({ nullable: true })
   remarks?: string | null;
