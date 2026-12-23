@@ -46,6 +46,7 @@ describe('DealerPackageOrderService - Contracts & Prefill Tests', () => {
   const mockPdf = { generateCertificatePdfAsync: jest.fn() };
   const mockStorage = { uploadFileAsync: jest.fn() };
   const mockRazorpay = {
+    isConfigured: jest.fn(() => true),
     getKeyId: jest.fn(() => 'rzp_test_mock'),
     createOrderAsync: jest.fn(),
   };
