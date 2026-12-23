@@ -345,7 +345,10 @@ model order {
   status              OrderStatus @default(New)
   assign_time         DateTime?
   start_time          DateTime?
+  pickup_time         DateTime?
   completion_time     DateTime?
+  completed_by_role   Role?
+  completed_by_id     Int?
   remarks             String?
   cancel_reason       String?
   created_at          DateTime    @default(now())
@@ -358,7 +361,10 @@ model order {
   pre_pickup_images  String[] @default([])
   post_pickup_images String[] @default([])
 
-  dropoff_images String[] @default([])
+  dropoff_images  String[] @default([])
+  job_card_images String[] @default([])
+  damage_images   String[] @default([])
+  handover_images String[] @default([])
 
   is_physical_vcrf_for_pickup  Boolean @default(true)
   is_physical_vcrf_for_dropoff Boolean @default(true)
@@ -1063,11 +1069,14 @@ model lead {
   status       LeadStatus   @default(New)
   order_status OrderStatus?
 
-  assign_time     DateTime?
-  start_time      DateTime?
-  completion_time DateTime?
-  remarks         String?
-  cancel_reason   String?
+  assign_time       DateTime?
+  start_time        DateTime?
+  pickup_time       DateTime?
+  completion_time   DateTime?
+  completed_by_role Role?
+  completed_by_id   Int?
+  remarks           String?
+  cancel_reason     String?
 
   meta_data Json?
 
@@ -1076,7 +1085,10 @@ model lead {
   pre_pickup_images  String[] @default([])
   post_pickup_images String[] @default([])
 
-  dropoff_images String[] @default([])
+  dropoff_images  String[] @default([])
+  job_card_images String[] @default([])
+  damage_images   String[] @default([])
+  handover_images String[] @default([])
 
   is_physical_vcrf_for_pickup  Boolean @default(true)
   is_physical_vcrf_for_dropoff Boolean @default(true)

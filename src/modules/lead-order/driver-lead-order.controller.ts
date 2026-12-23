@@ -114,6 +114,16 @@ export class DriverLeadOrderController {
     if (lead.driver_id !== driverId) {
       throw new BadRequestException('You are not the assigned driver for this lead');
     }
+    if (
+      lead.status === LeadStatus.Completed ||
+      lead.status === LeadStatus.Cancelled ||
+      lead.order_status === OrderStatus.Completed ||
+      lead.order_status === OrderStatus.Closed
+    ) {
+      throw new BadRequestException(
+        `Cannot cancel a lead in ${(lead.order_status ?? lead.status).toLowerCase()} status`,
+      );
+    }
     const updatedLead = await this.prisma.lead.update({
       where: { id },
       data: {

@@ -42,6 +42,7 @@ import { DisputeModule } from './modules/dispute/dispute.module';
 import { CashfreeModule } from './services/cashfree/cashfree.module';
 import { RazorpayModule } from './services/razorpay/razorpay.module';
 import { PaymentsModule } from './modules/payments/payments.module';
+import { VendorFulfillmentModule } from './modules/vendor-fulfillment/vendor-fulfillment.module';
 @Module({
   imports: [
     ScheduleModule.forRoot(), // Global scheduler — must be here, not in feature modules
@@ -85,6 +86,7 @@ import { PaymentsModule } from './modules/payments/payments.module';
     CashfreeModule,
     RazorpayModule,
     PaymentsModule,
+    VendorFulfillmentModule,
   ],
   controllers: [AppController],
   providers: [AppService],
