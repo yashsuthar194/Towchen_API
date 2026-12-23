@@ -26,7 +26,12 @@ import { OrderCreationService } from './order-creation.service';
 import { StorageService } from 'src/services/storage/storage.service';
 import { DispatchService } from '../dispatch/dispatch.service';
 import { AdminOrderFilterDto } from './dto/admin-order-filter.dto';
-import { VendorOrderFilterDto } from './dto/vendor-order-filter.dto';
+import {
+  VendorOrderActiveTab,
+  VendorOrderFilterDto,
+  VendorOrderListFilterDto,
+  normalizeVendorOrderActiveTab,
+} from './dto/vendor-order-filter.dto';
 import {
   PaginatedOrderListResponseDto,
   OrderListItemDto,
@@ -1027,13 +1032,24 @@ export class OrderService {
     return this._queryOrderListAsync({}, filter, true);
   }
 
+  private static readonly VENDOR_TAB_STATUS_MAP: Record<
+    VendorOrderActiveTab,
+    OrderStatus
+  > = {
+    [VendorOrderActiveTab.New]: OrderStatus.New,
+    [VendorOrderActiveTab.Assigned]: OrderStatus.Assigned,
+    [VendorOrderActiveTab.InProgress]: OrderStatus.InProgress,
+    [VendorOrderActiveTab.Completed]: OrderStatus.Completed,
+    [VendorOrderActiveTab.Closed]: OrderStatus.Closed,
+  };
+
   /**
    * Vendor order list strictly scoped to the authenticated vendor ID,
-   * with pagination and search.
+   * with pagination, search, and optional active_tab filtering.
    */
   async getVendorOrderListAsync(
     vendorId: number,
-    filter: VendorOrderFilterDto = {},
+    filter: VendorOrderFilterDto | VendorOrderListFilterDto = {},
   ): Promise<PaginatedOrderListResponseDto> {
     return this._queryOrderListAsync({ vendor_id: vendorId }, filter, false);
   }
@@ -1043,12 +1059,20 @@ export class OrderService {
    */
   private async _queryOrderListAsync(
     baseWhere: Prisma.orderWhereInput,
-    filter: AdminOrderFilterDto | VendorOrderFilterDto = {},
+    filter: AdminOrderFilterDto | VendorOrderFilterDto | VendorOrderListFilterDto = {},
     includeVendor = false,
   ): Promise<PaginatedOrderListResponseDto> {
     const { page, limit, skip } = normalizePagination(filter.page, filter.limit);
 
     const where: Prisma.orderWhereInput = { ...baseWhere };
+
+    const statusFilter =
+      'active_tab' in filter
+        ? this._buildActiveTabStatusFilter(filter.active_tab)
+        : undefined;
+    if (statusFilter) {
+      where.status = statusFilter;
+    }
 
     const searchConditions = this._buildSearchFilter(filter.search, includeVendor);
     if (searchConditions.length > 0) {
@@ -1072,6 +1096,13 @@ export class OrderService {
       items: orders.map((order) => this._formatOrderListItem(order)),
       pagination: buildPaginationMeta(page, limit, total),
     };
+  }
+
+  /** Maps a vendor order active_tab value to its corresponding OrderStatus. */
+  private _buildActiveTabStatusFilter(activeTab?: unknown): OrderStatus | undefined {
+    const normalized = normalizeVendorOrderActiveTab(activeTab);
+    if (typeof normalized !== 'string') return undefined;
+    return OrderService.VENDOR_TAB_STATUS_MAP[normalized as VendorOrderActiveTab];
   }
 
   /**

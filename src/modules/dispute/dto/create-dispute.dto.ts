@@ -6,10 +6,9 @@ import {
   IsOptional,
   IsString,
   Min,
-  IsArray,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Type, Transform } from 'class-transformer';
+import { Type } from 'class-transformer';
 import { DisputeType } from '@prisma/client';
 
 export class CreateDisputeDto {
@@ -19,6 +18,7 @@ export class CreateDisputeDto {
   })
   @Type(() => Number)
   @IsInt()
+  @Min(1)
   @IsNotEmpty()
   order_id: number;
 
@@ -47,26 +47,4 @@ export class CreateDisputeDto {
   @IsOptional()
   @IsString()
   description?: string;
-
-  @ApiPropertyOptional({
-    description:
-      'Array of pre-uploaded proof URLs. Alternatively, upload files directly via multipart/form-data under field "proof_images".',
-    type: [String],
-    example: ['https://s3.amazonaws.com/towchen-bucket/disputes/toll_receipt.jpg'],
-  })
-  @IsOptional()
-  @Transform(({ value }) => {
-    if (typeof value === 'string') {
-      try {
-        const parsed = JSON.parse(value);
-        return Array.isArray(parsed) ? parsed : [value];
-      } catch {
-        return [value];
-      }
-    }
-    return value;
-  })
-  @IsArray()
-  @IsString({ each: true })
-  proof_urls?: string[];
 }
