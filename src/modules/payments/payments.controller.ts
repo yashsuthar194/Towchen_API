@@ -7,6 +7,7 @@ import {
   HttpCode,
   HttpStatus,
   Logger,
+  Param,
   Post,
   Req,
   UnauthorizedException,
@@ -41,30 +42,12 @@ export class PaymentsController {
   @UseGuards(JwtAuthGuard, DealerGuard)
   @ApiOperation({ summary: 'Verify Razorpay payment signature and activate dealer package order' })
   async verifyRazorpayPayment(@Body() dto: VerifyRazorpayPaymentDto) {
-    const isValid = this.razorpayService.verifyCheckoutSignature({
-      razorpayOrderId: dto.razorpay_order_id,
-      razorpayPaymentId: dto.razorpay_payment_id,
-      razorpaySignature: dto.razorpay_signature,
-    });
-
-    if (!isValid) {
-      throw new BadRequestException('Invalid Razorpay payment signature.');
-    }
-
     const dealerId = this.callerService.getUserId();
-    const paymentDetails = await this.razorpayService.fetchPaymentAsync(dto.razorpay_payment_id);
-
-    const result = await this.dealerPackageOrderService.finalizePaymentAsync({
-      razorpayOrderId: dto.razorpay_order_id,
-      razorpayPaymentId: dto.razorpay_payment_id,
-      razorpaySignature: dto.razorpay_signature,
-      paymentMethod: paymentDetails?.method,
-      expectedDealerId: dealerId,
-    });
+    const order = await this.verifyAndFinalizePaymentAsync(dto, dealerId);
 
     return ResponseDto.updated(
       'Payment verified and package order finalized successfully',
-      result.order as any,
+      order as any,
     );
   }
 
@@ -160,5 +143,75 @@ export class PaymentsController {
       'Dealer payment history retrieved successfully',
       transactions as any,
     );
+  }
+
+  // =========================================================================
+  // PUBLIC SHAREABLE PAYMENT LINK ENDPOINTS (NO DEALER JWT REQUIRED)
+  // =========================================================================
+
+  @Get('public/link/:token')
+  @ApiOperation({ summary: 'Public endpoint: Retrieve order summary for a shared payment link' })
+  async getPublicPaymentLink(@Param('token') token: string) {
+    const details = await this.dealerPackageOrderService.getPublicPaymentDetailsAsync(token);
+    return ResponseDto.retrieved('Payment link details retrieved successfully', details as any);
+  }
+
+  @Post('public/link/:token/initiate')
+  @ApiOperation({ summary: 'Public endpoint: Initiate direct Razorpay checkout for a shared payment link' })
+  async initiatePublicPayment(@Param('token') token: string) {
+    const result = await this.dealerPackageOrderService.initiatePublicPaymentAsync(token);
+    return ResponseDto.retrieved('Razorpay checkout order ready', result as any);
+  }
+
+  @Post('public/link/:token/verify')
+  @ApiOperation({ summary: 'Public endpoint: Verify Razorpay payment for a shared payment link' })
+  async verifyPublicPayment(
+    @Param('token') token: string,
+    @Body() dto: VerifyRazorpayPaymentDto,
+  ) {
+    const { dealerId } = this.razorpayService.verifyPaymentLinkToken(token);
+    const order = await this.verifyAndFinalizePaymentAsync(dto, dealerId);
+
+    return ResponseDto.updated(
+      'Payment verified and package order finalized successfully',
+      order as any,
+    );
+  }
+
+  private async verifyAndFinalizePaymentAsync(
+    dto: VerifyRazorpayPaymentDto,
+    expectedDealerId: number,
+  ) {
+    const isValid = this.razorpayService.verifyCheckoutSignature({
+      razorpayOrderId: dto.razorpay_order_id,
+      razorpayPaymentId: dto.razorpay_payment_id,
+      razorpaySignature: dto.razorpay_signature,
+    });
+
+    if (!isValid) {
+      throw new BadRequestException('Invalid Razorpay payment signature.');
+    }
+
+    const paymentDetails = await this.razorpayService.fetchPaymentAsync(dto.razorpay_payment_id);
+    if (paymentDetails) {
+      if (paymentDetails.order_id && paymentDetails.order_id !== dto.razorpay_order_id) {
+        throw new BadRequestException('Razorpay payment does not belong to this order.');
+      }
+      if (paymentDetails.status === 'failed') {
+        throw new BadRequestException(
+          paymentDetails.error_description || 'Payment failed at the payment gateway.',
+        );
+      }
+    }
+
+    const result = await this.dealerPackageOrderService.finalizePaymentAsync({
+      razorpayOrderId: dto.razorpay_order_id,
+      razorpayPaymentId: dto.razorpay_payment_id,
+      razorpaySignature: dto.razorpay_signature,
+      paymentMethod: paymentDetails?.method,
+      expectedDealerId,
+    });
+
+    return result.order;
   }
 }

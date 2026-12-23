@@ -274,6 +274,25 @@ export class DealerPackageOrderController {
     );
   }
 
+  @Post(':id/payment-link')
+  @ApiBearerAuth('JWT-auth')
+  @UseGuards(JwtAuthGuard, DealerGuard)
+  @ApiOperation({
+    summary: 'Generate a shareable direct payment link for an unpaid dealer package order',
+  })
+  async createPaymentLink(
+    @Param('id', ParseIntPipe) id: number,
+    @Req() req: any,
+  ) {
+    const dealerId = this.callerService.getUserId();
+    const clientOrigin = req?.headers?.origin as string | undefined;
+    const result = await this.orderService.generatePaymentLinkAsync(id, dealerId, clientOrigin);
+    return ResponseDto.created(
+      'Shareable payment link generated successfully',
+      result as any,
+    );
+  }
+
   @Get()
   @ApiBearerAuth('JWT-auth')
   @UseGuards(JwtAuthGuard, DealerGuard)

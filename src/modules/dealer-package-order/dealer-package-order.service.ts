@@ -1,6 +1,7 @@
 import * as crypto from 'crypto';
 import {
   Injectable,
+  InternalServerErrorException,
   NotFoundException,
   BadRequestException,
   ForbiddenException,
@@ -70,7 +71,14 @@ export class DealerPackageOrderService {
     dto: CreateDealerPackageOrderDto,
     files: Partial<InspectionFiles>,
   ) {
-        // 1. Check inspection images (optional for initial order creation)
+        // 0. Fail fast if Razorpay is not configured before uploading files to storage
+    if (!this.razorpayService.isConfigured()) {
+      throw new InternalServerErrorException(
+        'Razorpay payment gateway is not configured on the server.',
+      );
+    }
+
+    // 1. Check inspection images (optional for initial order creation)
     const hasAnyImage = Boolean(
       files?.image_front ||
       files?.image_rear ||
@@ -455,6 +463,127 @@ export class DealerPackageOrderService {
         },
       },
     };
+  }
+
+  /**
+   * Generates a shareable public payment link for an unpaid dealer package order.
+   */
+  async generatePaymentLinkAsync(
+    orderId: number,
+    dealerId: number,
+    clientOrigin?: string,
+  ) {
+    const order = await this.prisma.dealer_package_order.findUnique({
+      where: { id: orderId },
+      include: {
+        customer: { select: { customer_name: true, customer_number: true } },
+        vehicle: { select: { vehicle_reg_number: true, vehicle_make: true, vehicle_model: true } },
+      },
+    });
+
+    if (!order) {
+      throw new NotFoundException(`Dealer package order #${orderId} not found.`);
+    }
+    if (order.dealer_id !== dealerId) {
+      throw new ForbiddenException('You do not have permission to share a payment link for this order.');
+    }
+    if (order.payment_status === PackagePaymentStatus.Completed) {
+      throw new BadRequestException('Payment for this package order is already completed.');
+    }
+    if (
+      order.status === DealerPackageStatus.Cancelled ||
+      order.status === DealerPackageStatus.Expired
+    ) {
+      throw new BadRequestException(`Cannot generate payment link for an order with status '${order.status}'.`);
+    }
+
+    const { token, expiresAt } = this.razorpayService.createPaymentLinkToken({
+      orderId: order.id,
+      dealerId: order.dealer_id,
+      expiresInHours: 48,
+    });
+
+    const frontendUrl = (clientOrigin || process.env.FRONTEND_URL || 'https://nextow.in').replace(/\/+$/, '');
+    const paymentUrl = `${frontendUrl}/pay/${token}`;
+
+    return {
+      token,
+      url: paymentUrl,
+      expires_at: expiresAt,
+      order_id: order.id,
+      order_number: order.order_number,
+      amount: order.amount,
+      plan_name: order.plan_name,
+      customer: order.customer,
+      vehicle: order.vehicle,
+    };
+  }
+
+  /**
+   * Public endpoint helper: returns safe package & amount summary for a shareable payment link.
+   */
+  async getPublicPaymentDetailsAsync(token: string) {
+    const { orderId, dealerId, exp } = this.razorpayService.verifyPaymentLinkToken(token);
+
+    const order = await this.prisma.dealer_package_order.findFirst({
+      where: { id: orderId, dealer_id: dealerId },
+      select: {
+        id: true,
+        order_number: true,
+        plan_name: true,
+        car_segment: true,
+        amount: true,
+        plan_period_months: true,
+        status: true,
+        payment_status: true,
+        package_pdf_url: true,
+        created_at: true,
+        dealer: {
+          select: {
+            name: true,
+            formated_id: true,
+          },
+        },
+        customer: {
+          select: {
+            customer_name: true,
+            customer_number: true,
+            email_address: true,
+          },
+        },
+        vehicle: {
+          select: {
+            vehicle_reg_number: true,
+            vehicle_make: true,
+            vehicle_model: true,
+          },
+        },
+      },
+    });
+
+    if (!order) {
+      throw new NotFoundException('Package order for this payment link was not found.');
+    }
+
+    const alreadyPaid = order.payment_status === PackagePaymentStatus.Completed;
+    const isUnavailable =
+      order.status === DealerPackageStatus.Cancelled ||
+      order.status === DealerPackageStatus.Expired;
+
+    return {
+      alreadyPaid,
+      isUnavailable,
+      expires_at: new Date(exp),
+      order,
+    };
+  }
+
+  /**
+   * Public endpoint helper: creates or reuses a Razorpay order for a valid shareable payment link.
+   */
+  async initiatePublicPaymentAsync(token: string) {
+    const { orderId, dealerId } = this.razorpayService.verifyPaymentLinkToken(token);
+    return this.retryPaymentAsync(orderId, dealerId);
   }
 
   /**

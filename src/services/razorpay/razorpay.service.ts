@@ -96,6 +96,7 @@ export class RazorpayService {
         amount: amountPaise,
         currency: params.currency || 'INR',
         receipt: params.receipt.slice(0, 40),
+        partial_payment: false,
         notes: params.notes || {},
       });
 
@@ -174,6 +175,91 @@ export class RazorpayService {
       );
       return null;
     }
+  }
+
+  /**
+   * Generates a signed, expiring URL-safe token for sharing a public payment link.
+   */
+  createPaymentLinkToken(params: {
+    orderId: number;
+    dealerId: number;
+    expiresInHours?: number;
+  }): { token: string; expiresAt: Date } {
+    const secret = this.keySecret || this.configService.jwt.secret;
+    if (!secret) {
+      throw new InternalServerErrorException('Signing secret is not configured.');
+    }
+
+    const ttlMs = (params.expiresInHours ?? 48) * 60 * 60 * 1000;
+    const exp = Date.now() + ttlMs;
+    const payload = Buffer.from(
+      JSON.stringify({ o: params.orderId, d: params.dealerId, exp }),
+      'utf8',
+    ).toString('base64url');
+
+    const sig = crypto
+      .createHmac('sha256', secret)
+      .update(payload)
+      .digest('base64url');
+
+    return {
+      token: `pay_${payload}.${sig}`,
+      expiresAt: new Date(exp),
+    };
+  }
+
+  /**
+   * Verifies a signed payment link token and returns its orderId, dealerId, and expiry.
+   */
+  verifyPaymentLinkToken(token: string): {
+    orderId: number;
+    dealerId: number;
+    exp: number;
+  } {
+    const secret = this.keySecret || this.configService.jwt.secret;
+    if (!secret || !token || !token.startsWith('pay_')) {
+      throw new BadRequestException('Invalid payment link.');
+    }
+
+    const raw = token.slice(4);
+    const dotIndex = raw.indexOf('.');
+    if (dotIndex <= 0) {
+      throw new BadRequestException('Invalid payment link format.');
+    }
+
+    const payloadPart = raw.slice(0, dotIndex);
+    const sigPart = raw.slice(dotIndex + 1);
+
+    const expectedSig = crypto
+      .createHmac('sha256', secret)
+      .update(payloadPart)
+      .digest('base64url');
+
+    if (!this.safeCompareHex(expectedSig, sigPart)) {
+      throw new BadRequestException('Invalid or tampered payment link.');
+    }
+
+    let parsed: { o?: number; d?: number; exp?: number };
+    try {
+      parsed = JSON.parse(Buffer.from(payloadPart, 'base64url').toString('utf8'));
+    } catch {
+      throw new BadRequestException('Invalid payment link payload.');
+    }
+
+    if (!parsed.o || !parsed.d || !parsed.exp) {
+      throw new BadRequestException('Malformed payment link payload.');
+    }
+    if (Date.now() > parsed.exp) {
+      throw new BadRequestException(
+        'This payment link has expired. Please request a new link from your dealer.',
+      );
+    }
+
+    return {
+      orderId: Number(parsed.o),
+      dealerId: Number(parsed.d),
+      exp: Number(parsed.exp),
+    };
   }
 
   private safeCompareHex(expected: string, actual: string): boolean {
