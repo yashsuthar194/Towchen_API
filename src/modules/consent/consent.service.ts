@@ -24,8 +24,8 @@ import {
 } from '@prisma/client';
 import { PrismaService } from 'src/core/prisma/prisma.service';
 import {
-  CONSENT_ACTION_TITLES,
   formatAuditRemarks,
+  getConsentAuditTitle,
 } from 'src/core/utils/audit-log.util';
 import { JwtPayload } from 'src/services/jwt/interfaces/jwt-payload.interface';
 import { CreateOrderEditConsentDto } from './dto/create-order-edit-consent.dto';
@@ -489,7 +489,7 @@ export class ConsentService {
           performed_by_id: caller.id,
           performed_by_role: caller.type,
           actor_consent_role: ConsentRole.Approver,
-          title: CONSENT_ACTION_TITLES[ConsentAction.Submit],
+          title: getConsentAuditTitle(ConsentAction.Submit, ConsentStep.Approval),
           remarks: formatAuditRemarks(
             ConsentAction.Submit,
             `Consent request created and submitted for ${dto.consent_type} (Step 2 Approval).`,
@@ -643,7 +643,7 @@ export class ConsentService {
           performed_by_id: caller.id,
           performed_by_role: caller.type,
           actor_consent_role: ConsentRole.Approver,
-          title: CONSENT_ACTION_TITLES[ConsentAction.Approve],
+          title: getConsentAuditTitle(ConsentAction.Approve, ConsentStep.Approval),
           remarks: formatAuditRemarks(
             ConsentAction.Approve,
             dto.remarks,
@@ -727,7 +727,7 @@ export class ConsentService {
           performed_by_id: caller.id,
           performed_by_role: caller.type,
           actor_consent_role: ConsentRole.Verifier,
-          title: CONSENT_ACTION_TITLES[ConsentAction.Verify],
+          title: getConsentAuditTitle(ConsentAction.Verify, ConsentStep.Verification),
           remarks: formatAuditRemarks(
             ConsentAction.Verify,
             dto.remarks,
@@ -812,7 +812,7 @@ export class ConsentService {
           performed_by_id: caller.id,
           performed_by_role: caller.type,
           actor_consent_role: ConsentRole.Finalizer,
-          title: CONSENT_ACTION_TITLES[ConsentAction.Finalize],
+          title: getConsentAuditTitle(ConsentAction.Finalize, ConsentStep.Finalization),
           remarks: formatAuditRemarks(
             ConsentAction.Finalize,
             dto.remarks,
@@ -906,7 +906,7 @@ export class ConsentService {
           performed_by_id: caller.id,
           performed_by_role: caller.type,
           actor_consent_role: actorRole,
-          title: CONSENT_ACTION_TITLES[ConsentAction.Reject],
+          title: getConsentAuditTitle(ConsentAction.Reject, consent.current_step),
           remarks: formatAuditRemarks(ConsentAction.Reject, trimmedReason),
         },
       });
@@ -1156,7 +1156,7 @@ export class ConsentService {
       }
       return {
         ...log,
-        title: log.title ?? CONSENT_ACTION_TITLES[log.action] ?? log.action,
+        title: getConsentAuditTitle(log.action, log.step),
         performed_by_name: performedByName,
       };
     });

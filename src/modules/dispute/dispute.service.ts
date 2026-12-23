@@ -27,8 +27,8 @@ import {
   parseSearchNumericId,
 } from 'src/core/utils/query-filter.util';
 import {
-  DISPUTE_ACTION_TITLES,
   formatAuditRemarks,
+  getDisputeAuditTitle,
 } from 'src/core/utils/audit-log.util';
 import { CreateDisputeDto } from './dto/create-dispute.dto';
 import { ResolveDisputeDto } from './dto/resolve-dispute.dto';
@@ -236,7 +236,7 @@ export class DisputeService {
           actor_dispute_role: null,
           claimed_amount: dto.claimed_amount,
           resolved_amount: null,
-          title: DISPUTE_ACTION_TITLES[DisputeAction.Submit],
+          title: getDisputeAuditTitle(DisputeAction.Submit, DisputeStep.Resolution),
           remarks: formatAuditRemarks(
             DisputeAction.Submit,
             dto.description,
@@ -338,7 +338,7 @@ export class DisputeService {
           actor_dispute_role: DisputeRole.Resolver,
           claimed_amount: dispute.claimed_amount,
           resolved_amount: resolvedAmount,
-          title: DISPUTE_ACTION_TITLES[DisputeAction.Resolve],
+          title: getDisputeAuditTitle(DisputeAction.Resolve, DisputeStep.Resolution),
           remarks: formatAuditRemarks(
             DisputeAction.Resolve,
             dto.remarks,
@@ -431,7 +431,7 @@ export class DisputeService {
           actor_dispute_role: DisputeRole.Verifier,
           claimed_amount: dispute.claimed_amount,
           resolved_amount: dispute.resolved_amount,
-          title: DISPUTE_ACTION_TITLES[DisputeAction.Verify],
+          title: getDisputeAuditTitle(DisputeAction.Verify, DisputeStep.Verification),
           remarks: formatAuditRemarks(
             DisputeAction.Verify,
             dto.remarks,
@@ -510,7 +510,7 @@ export class DisputeService {
           actor_dispute_role: DisputeRole.Verifier,
           claimed_amount: dispute.claimed_amount,
           resolved_amount: dispute.resolved_amount,
-          title: DISPUTE_ACTION_TITLES[DisputeAction.SendBack],
+          title: getDisputeAuditTitle(DisputeAction.SendBack, DisputeStep.Verification),
           remarks: formatAuditRemarks(DisputeAction.SendBack, dto.remarks),
         },
       });
@@ -597,7 +597,7 @@ export class DisputeService {
           actor_dispute_role: DisputeRole.Finalizer,
           claimed_amount: dispute.claimed_amount,
           resolved_amount: dispute.resolved_amount,
-          title: DISPUTE_ACTION_TITLES[DisputeAction.Finalize],
+          title: getDisputeAuditTitle(DisputeAction.Finalize, DisputeStep.Finalization),
           remarks: formatAuditRemarks(
             DisputeAction.Finalize,
             dto.remarks,
@@ -691,7 +691,7 @@ export class DisputeService {
           actor_dispute_role: requiredRole,
           claimed_amount: dispute.claimed_amount,
           resolved_amount: dispute.resolved_amount,
-          title: DISPUTE_ACTION_TITLES[DisputeAction.Reject],
+          title: getDisputeAuditTitle(DisputeAction.Reject, dispute.current_step),
           remarks: formatAuditRemarks(DisputeAction.Reject, dto.remarks),
         },
       });
@@ -913,8 +913,7 @@ export class DisputeService {
     const adminNameMap = new Map(admins.map((a) => [a.id, a.name]));
 
     return logs.map((log) => {
-      const resolvedTitle =
-        log.title ?? DISPUTE_ACTION_TITLES[log.action] ?? log.action;
+      const resolvedTitle = getDisputeAuditTitle(log.action, log.step);
       return {
         ...log,
         dispute_type: dispute.dispute_type,

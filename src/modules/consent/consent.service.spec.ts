@@ -448,8 +448,8 @@ describe('ConsentService', () => {
     it('getAuditLogs should return all chronological logs for consent with performed_by_name', async () => {
       prisma.consent_request.findUnique.mockResolvedValue({ id: 1 });
       const mockLogs = [
-        { id: 1, consent_request_id: 1, action: ConsentAction.Submit, performed_by_id: 5, performed_by_role: Role.Vendor },
-        { id: 2, consent_request_id: 1, action: ConsentAction.Approve, performed_by_id: 7, performed_by_role: Role.Admin },
+        { id: 1, consent_request_id: 1, step: ConsentStep.Approval, action: ConsentAction.Submit, performed_by_id: 5, performed_by_role: Role.Vendor },
+        { id: 2, consent_request_id: 1, step: ConsentStep.Approval, action: ConsentAction.Approve, performed_by_id: 7, performed_by_role: Role.Admin },
       ];
       prisma.consent_audit_log.findMany.mockResolvedValue(mockLogs);
       prisma.admin.findMany.mockResolvedValue([{ id: 7, name: 'Vijay Rajput' }]);
@@ -457,8 +457,8 @@ describe('ConsentService', () => {
 
       const result = await service.getAuditLogs(1);
       expect(result).toEqual([
-        { ...mockLogs[0], title: 'Consent Submitted', performed_by_name: 'Bony Breakdown' },
-        { ...mockLogs[1], title: 'Consent Approved', performed_by_name: 'Vijay Rajput' },
+        { ...mockLogs[0], title: 'Consent Approval Submitted', performed_by_name: 'Bony Breakdown' },
+        { ...mockLogs[1], title: 'Consent Approval Approved', performed_by_name: 'Vijay Rajput' },
       ]);
       expect(prisma.consent_audit_log.findMany).toHaveBeenCalledWith({
         where: { consent_request_id: 1 },

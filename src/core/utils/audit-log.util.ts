@@ -1,22 +1,3 @@
-import { ConsentAction, DisputeAction } from '@prisma/client';
-
-export const DISPUTE_ACTION_TITLES: Record<DisputeAction, string> = {
-  [DisputeAction.Submit]: 'Dispute Submitted',
-  [DisputeAction.Resolve]: 'Dispute Resolved',
-  [DisputeAction.Verify]: 'Dispute Verified',
-  [DisputeAction.Finalize]: 'Dispute Finalized',
-  [DisputeAction.Reject]: 'Dispute Rejected',
-  [DisputeAction.SendBack]: 'Returned to Resolver',
-};
-
-export const CONSENT_ACTION_TITLES: Record<ConsentAction, string> = {
-  [ConsentAction.Submit]: 'Consent Submitted',
-  [ConsentAction.Approve]: 'Consent Approved',
-  [ConsentAction.Verify]: 'Consent Verified',
-  [ConsentAction.Finalize]: 'Consent Finalized',
-  [ConsentAction.Reject]: 'Consent Rejected',
-};
-
 export const AUDIT_ACTION_REMARK_LABELS: Record<string, string> = {
   Submit: 'Submitted',
   Resolve: 'Resolved',
@@ -26,6 +7,29 @@ export const AUDIT_ACTION_REMARK_LABELS: Record<string, string> = {
   Reject: 'Rejected',
   SendBack: 'Sent Back',
 };
+
+function buildAuditTitle(
+  prefix: 'Dispute' | 'Consent',
+  action: string,
+  step?: string | null,
+): string {
+  const actionLabel = AUDIT_ACTION_REMARK_LABELS[action] ?? action;
+  return step ? `${prefix} ${step} ${actionLabel}` : `${prefix} ${actionLabel}`;
+}
+
+export function getDisputeAuditTitle(
+  action: string,
+  step?: string | null,
+): string {
+  return buildAuditTitle('Dispute', action, step);
+}
+
+export function getConsentAuditTitle(
+  action: string,
+  step?: string | null,
+): string {
+  return buildAuditTitle('Consent', action, step);
+}
 
 /**
  * Formats audit log remarks with the past-tense action label prefixed at the front.
