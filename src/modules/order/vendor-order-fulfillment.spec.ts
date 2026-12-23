@@ -18,6 +18,8 @@ import { JwtAuthGuard } from 'src/services/jwt/guards/jwt-auth.guard';
 import { VendorGuard } from 'src/services/jwt/guards/vendor.guard';
 import { StorageService } from 'src/services/storage/storage.service';
 import { DispatchService } from '../dispatch/dispatch.service';
+import { LeadOrderService } from '../lead-order/lead-order.service';
+import { VendorFulfillmentController } from '../vendor-fulfillment/vendor-fulfillment.controller';
 import { WalletService } from '../wallet/wallet.service';
 import { OrderActivityService } from './order-activity.service';
 import { OrderCreationService } from './order-creation.service';
@@ -25,9 +27,10 @@ import { OrderNotificationService } from './order-notification.service';
 import { OrderService } from './order.service';
 import { VendorOrderController } from './vendor-order.controller';
 
-describe('VendorOrderController & OrderService Vendor Fulfillment', () => {
+describe('VendorOrderController & VendorFulfillmentController (Order Fulfillment)', () => {
   let moduleRef: TestingModule;
-  let controller: VendorOrderController;
+  let vendorOrderController: VendorOrderController;
+  let fulfillmentController: VendorFulfillmentController;
   let orderService: OrderService;
   let prismaMock: any;
   let storageMock: any;
@@ -118,9 +121,10 @@ describe('VendorOrderController & OrderService Vendor Fulfillment', () => {
     };
 
     moduleRef = await Test.createTestingModule({
-      controllers: [VendorOrderController],
+      controllers: [VendorOrderController, VendorFulfillmentController],
       providers: [
         OrderService,
+        { provide: LeadOrderService, useValue: {} },
         { provide: PrismaService, useValue: prismaMock },
         { provide: CallerService, useValue: callerMock },
         { provide: WalletService, useValue: walletMock },
@@ -137,7 +141,8 @@ describe('VendorOrderController & OrderService Vendor Fulfillment', () => {
       .useValue({ canActivate: () => true })
       .compile();
 
-    controller = moduleRef.get(VendorOrderController);
+    vendorOrderController = moduleRef.get(VendorOrderController);
+    fulfillmentController = moduleRef.get(VendorFulfillmentController);
     orderService = moduleRef.get(OrderService);
   });
 
@@ -151,7 +156,7 @@ describe('VendorOrderController & OrderService Vendor Fulfillment', () => {
       driver: { ...baseOrder.driver },
     });
 
-    const res = await controller.getOrderById({ user: { id: 7 } }, 55);
+    const res = await vendorOrderController.getOrderById({ user: { id: 7 } }, 55);
 
     expect(res.data?.driver).toBeDefined();
     expect((res.data?.driver as any).password).toBeUndefined();
@@ -211,7 +216,7 @@ describe('VendorOrderController & OrderService Vendor Fulfillment', () => {
       size: 3,
     } as Express.Multer.File;
 
-    const res = await controller.uploadOrderImages(
+    const res = await fulfillmentController.uploadOrderImages(
       { user: { id: 7 } },
       55,
       'damage',
@@ -250,7 +255,7 @@ describe('VendorOrderController & OrderService Vendor Fulfillment', () => {
       });
     prismaMock.order.update.mockResolvedValue({});
 
-    const res = await controller.deleteOrderImages(
+    const res = await fulfillmentController.deleteOrderImages(
       { user: { id: 7 } },
       55,
       'damage',
@@ -288,7 +293,7 @@ describe('VendorOrderController & OrderService Vendor Fulfillment', () => {
       driver: { ...baseOrder.driver },
     });
 
-    const res = await controller.completeOrder({ user: { id: 7 } }, 55, {
+    const res = await fulfillmentController.completeOrder({ user: { id: 7 } }, 55, {
       start_time: '2026-12-23T10:00:00.000Z',
       pickup_time: '2026-12-23T10:30:00.000Z',
       drop_time: '2026-12-23T11:30:00.000Z',
@@ -328,7 +333,7 @@ describe('VendorOrderController & OrderService Vendor Fulfillment', () => {
     prismaMock.order.findUnique.mockResolvedValue({ ...baseOrder });
 
     await expect(
-      controller.completeOrder({ user: { id: 7 } }, 55, {
+      fulfillmentController.completeOrder({ user: { id: 7 } }, 55, {
         start_time: '2026-12-23T12:00:00.000Z',
         drop_time: '2026-12-23T11:00:00.000Z',
       }),
@@ -382,13 +387,27 @@ describe('VendorOrderController & OrderService Vendor Fulfillment', () => {
       const swaggerConfig = new DocumentBuilder().setTitle('Test').build();
       const document = SwaggerModule.createDocument(app, swaggerConfig);
 
-      expect(document.paths['/vendor/order/scheduled']?.get).toBeDefined();
-      expect(document.paths['/vendor/order/list']?.post).toBeDefined();
-      expect(document.paths['/vendor/order/{id}']?.get).toBeDefined();
-      expect(document.paths['/vendor/order/{id}/images/{category}']?.put).toBeDefined();
-      expect(document.paths['/vendor/order/{id}/images/{category}']?.delete).toBeDefined();
-      expect(document.paths['/vendor/order/{id}/timestamps']?.patch).toBeDefined();
-      expect(document.paths['/vendor/order/{id}/complete']?.post).toBeDefined();
+      expect(document.paths['/vendor/order/scheduled']?.get?.tags).toEqual([
+        'Vendor - Order',
+      ]);
+      expect(document.paths['/vendor/order/list']?.post?.tags).toEqual([
+        'Vendor - Order',
+      ]);
+      expect(document.paths['/vendor/order/{id}']?.get?.tags).toEqual([
+        'Vendor - Order',
+      ]);
+      expect(
+        document.paths['/vendor/order/{id}/images/{category}']?.put?.tags,
+      ).toEqual(['Vendor - Fulfillment']);
+      expect(
+        document.paths['/vendor/order/{id}/images/{category}']?.delete?.tags,
+      ).toEqual(['Vendor - Fulfillment']);
+      expect(
+        document.paths['/vendor/order/{id}/timestamps']?.patch?.tags,
+      ).toEqual(['Vendor - Fulfillment']);
+      expect(
+        document.paths['/vendor/order/{id}/complete']?.post?.tags,
+      ).toEqual(['Vendor - Fulfillment']);
     } finally {
       await app.close();
     }

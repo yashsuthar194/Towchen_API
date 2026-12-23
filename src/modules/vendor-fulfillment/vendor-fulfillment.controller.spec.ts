@@ -415,6 +415,13 @@ describe('VendorFulfillmentController (Unified Save API for Order & Lead)', () =
       const postOp =
         document.paths['/vendor/fulfillment/{entityType}/{id}']?.post;
       expect(postOp).toBeDefined();
+      expect(postOp?.tags).toEqual(['Vendor - Fulfillment']);
+      expect(
+        document.paths['/vendor/order/{id}/images/{category}']?.put?.tags,
+      ).toEqual(['Vendor - Fulfillment']);
+      expect(
+        document.paths['/vendor/lead/{id}/complete']?.post?.tags,
+      ).toEqual(['Vendor - Fulfillment']);
       const multipartProps = (
         postOp?.requestBody as
           | {

@@ -11,13 +11,16 @@ import { CallerService } from 'src/services/jwt/caller.service';
 import { JwtAuthGuard } from 'src/services/jwt/guards/jwt-auth.guard';
 import { VendorGuard } from 'src/services/jwt/guards/vendor.guard';
 import { StorageService } from 'src/services/storage/storage.service';
+import { OrderService } from '../order/order.service';
+import { VendorFulfillmentController } from '../vendor-fulfillment/vendor-fulfillment.controller';
 import { VendorLeadActiveTab } from './dto/vendor-lead-filter.dto';
 import { LeadOrderService } from './lead-order.service';
 import { VendorLeadController } from './vendor-lead.controller';
 
-describe('VendorLeadController & LeadOrderService Vendor Fulfillment', () => {
+describe('VendorLeadController & VendorFulfillmentController (Lead Fulfillment)', () => {
   let moduleRef: TestingModule;
-  let controller: VendorLeadController;
+  let vendorLeadController: VendorLeadController;
+  let fulfillmentController: VendorFulfillmentController;
   let leadOrderService: LeadOrderService;
   let prismaMock: any;
   let storageMock: any;
@@ -87,9 +90,10 @@ describe('VendorLeadController & LeadOrderService Vendor Fulfillment', () => {
     };
 
     moduleRef = await Test.createTestingModule({
-      controllers: [VendorLeadController],
+      controllers: [VendorLeadController, VendorFulfillmentController],
       providers: [
         LeadOrderService,
+        { provide: OrderService, useValue: {} },
         { provide: PrismaService, useValue: prismaMock },
         { provide: StorageService, useValue: storageMock },
         { provide: CallerService, useValue: { getUserId: jest.fn(() => 7) } },
@@ -101,7 +105,8 @@ describe('VendorLeadController & LeadOrderService Vendor Fulfillment', () => {
       .useValue({ canActivate: () => true })
       .compile();
 
-    controller = moduleRef.get(VendorLeadController);
+    vendorLeadController = moduleRef.get(VendorLeadController);
+    fulfillmentController = moduleRef.get(VendorFulfillmentController);
     leadOrderService = moduleRef.get(LeadOrderService);
   });
 
@@ -110,7 +115,7 @@ describe('VendorLeadController & LeadOrderService Vendor Fulfillment', () => {
   });
 
   it('lists vendor leads scoped by vendor_id with active_tab and search', async () => {
-    const res = await controller.getLeadList(
+    const res = await vendorLeadController.getLeadList(
       { user: { id: 7 } },
       {
         page: 1,
@@ -181,7 +186,7 @@ describe('VendorLeadController & LeadOrderService Vendor Fulfillment', () => {
       size: 3,
     } as Express.Multer.File;
 
-    const uploadRes = await controller.uploadLeadImages(
+    const uploadRes = await fulfillmentController.uploadLeadImages(
       { user: { id: 7 } },
       21,
       'job_card',
@@ -192,7 +197,7 @@ describe('VendorLeadController & LeadOrderService Vendor Fulfillment', () => {
       'https://cdn.example.com/lead-order/21/vendor/job-card/0/jc.jpg',
     ]);
 
-    const deleteRes = await controller.deleteLeadImages(
+    const deleteRes = await fulfillmentController.deleteLeadImages(
       { user: { id: 7 } },
       21,
       'job_card',
@@ -224,7 +229,7 @@ describe('VendorLeadController & LeadOrderService Vendor Fulfillment', () => {
       });
     prismaMock.lead.update.mockResolvedValue({});
 
-    const res = await controller.completeLead({ user: { id: 7 } }, 21, {
+    const res = await fulfillmentController.completeLead({ user: { id: 7 } }, 21, {
       start_time: '2026-12-23T09:00:00.000Z',
       pickup_time: '2026-12-23T09:20:00.000Z',
       drop_time: '2026-12-23T10:15:00.000Z',
@@ -295,12 +300,24 @@ describe('VendorLeadController & LeadOrderService Vendor Fulfillment', () => {
       const swaggerConfig = new DocumentBuilder().setTitle('Test').build();
       const document = SwaggerModule.createDocument(app, swaggerConfig);
 
-      expect(document.paths['/vendor/lead/list']?.post).toBeDefined();
-      expect(document.paths['/vendor/lead/{id}']?.get).toBeDefined();
-      expect(document.paths['/vendor/lead/{id}/images/{category}']?.put).toBeDefined();
-      expect(document.paths['/vendor/lead/{id}/images/{category}']?.delete).toBeDefined();
-      expect(document.paths['/vendor/lead/{id}/timestamps']?.patch).toBeDefined();
-      expect(document.paths['/vendor/lead/{id}/complete']?.post).toBeDefined();
+      expect(document.paths['/vendor/lead/list']?.post?.tags).toEqual([
+        'Vendor - Lead',
+      ]);
+      expect(document.paths['/vendor/lead/{id}']?.get?.tags).toEqual([
+        'Vendor - Lead',
+      ]);
+      expect(
+        document.paths['/vendor/lead/{id}/images/{category}']?.put?.tags,
+      ).toEqual(['Vendor - Fulfillment']);
+      expect(
+        document.paths['/vendor/lead/{id}/images/{category}']?.delete?.tags,
+      ).toEqual(['Vendor - Fulfillment']);
+      expect(
+        document.paths['/vendor/lead/{id}/timestamps']?.patch?.tags,
+      ).toEqual(['Vendor - Fulfillment']);
+      expect(document.paths['/vendor/lead/{id}/complete']?.post?.tags).toEqual([
+        'Vendor - Fulfillment',
+      ]);
     } finally {
       await app.close();
     }
