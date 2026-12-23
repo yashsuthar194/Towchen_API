@@ -83,11 +83,10 @@ export class VendorFulfillmentController {
       'Save all fulfillment updates for an Order or Lead in one request (Vendor only)',
     description:
       'Single unified endpoint triggered by the modal **Save** button for **both** Orders (`order`) and booked Leads (`lead`).\n\n' +
-      'In one atomic `multipart/form-data` request it can:\n' +
-      '- Update `start_time`, `pickup_time`, `drop_time` (or `completion_time`), and `remarks`\n' +
-      '- Upload and append images across any of the 6 cards (`pre_pickup_images`, `post_pickup_images`, `job_card_images`, `dropoff_images`, `damage_images`, `handover_images`)\n' +
-      '- Delete existing image URLs (`deleted_urls`) across direct arrays or legacy driver VCRF/EVCRF proofs\n' +
-      "- Complete the Order/Lead on the driver's behalf (`complete` defaults to `true` when incomplete; pass `complete=false` for draft save only)",
+      'In one atomic `multipart/form-data` request it:\n' +
+      '- Updates `start_time`, `pickup_time`, `drop_time` (or `completion_time`), and `remarks`\n' +
+      '- Uploads and appends images across any of the 6 cards (`pre_pickup_images`, `post_pickup_images`, `job_card_images`, `dropoff_images`, `damage_images`, `handover_images`)\n' +
+      "- Completes an active Order/Lead on the driver's behalf (or updates fields idempotently if already `Completed`)",
   })
   @ApiParam({
     name: 'entityType',
@@ -126,17 +125,6 @@ export class VendorFulfillmentController {
         remarks: {
           type: 'string',
           example: 'Completed by vendor after drop confirmation',
-        },
-        complete: {
-          type: 'boolean',
-          default: true,
-          description:
-            'Mark as Completed on Save (defaults to true for incomplete records; set false to save draft only)',
-        },
-        deleted_urls: {
-          type: 'array',
-          items: { type: 'string' },
-          description: 'Existing image URLs removed across any of the 6 cards',
         },
         pre_pickup_images: {
           type: 'array',

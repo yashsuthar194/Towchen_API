@@ -126,16 +126,6 @@ export interface RemovalPlan {
   remainingReferencedUrls: string[];
 }
 
-export interface MultiCategoryRemovalPlan {
-  arrayUpdates: Partial<Record<VendorFulfillmentArrayField, string[]>>;
-  clearPhysicalPickupVcrf: boolean;
-  clearPhysicalDropoffVcrf: boolean;
-  damageIdsToDelete: number[];
-  clearEvcrfHandoverImage: boolean;
-  removedUrls: string[];
-  remainingReferencedUrls: string[];
-}
-
 /** Validates and normalizes the entityType path parameter ('order' | 'lead'). */
 export function parseFulfillmentEntityType(
   rawEntityType: string,
@@ -149,73 +139,6 @@ export function parseFulfillmentEntityType(
     );
   }
   return match;
-}
-
-/** Parses an optional multipart boolean field ('true'/'false'/'1'/'0'/boolean/empty). */
-export function parseOptionalBooleanFlag(value: unknown): boolean | undefined {
-  if (value === undefined || value === null) return undefined;
-  if (typeof value === 'boolean') return value;
-  if (typeof value === 'string') {
-    const trimmed = value.trim().toLowerCase();
-    if (!trimmed) return undefined;
-    if (trimmed === 'true' || trimmed === '1') return true;
-    if (trimmed === 'false' || trimmed === '0') return false;
-  }
-  const formatted =
-    typeof value === 'string' || typeof value === 'number'
-      ? String(value)
-      : typeof value;
-  throw new BadRequestException(
-    `Invalid boolean value '${formatted}' for 'complete'. Expected true or false.`,
-  );
-}
-
-/** Parses multipart string array inputs (JSON array string, repeated keys, or single string). */
-export function parseMultipartStringArray(value: unknown): string[] | undefined {
-  if (value === undefined || value === null) return undefined;
-
-  const collected: string[] = [];
-  const pushFromString = (raw: string) => {
-    const trimmed = raw.trim();
-    if (!trimmed) return;
-    if (trimmed.startsWith('[')) {
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(trimmed);
-      } catch {
-        throw new BadRequestException(
-          'deleted_urls must be a valid JSON array of URL strings',
-        );
-      }
-      if (!Array.isArray(parsed)) {
-        throw new BadRequestException(
-          'deleted_urls JSON value must be an array of URL strings',
-        );
-      }
-      for (const item of parsed) {
-        if (typeof item === 'string' && item.trim()) {
-          collected.push(item.trim());
-        }
-      }
-      return;
-    }
-    collected.push(trimmed);
-  };
-
-  if (Array.isArray(value)) {
-    for (const item of value) {
-      if (typeof item === 'string') {
-        pushFromString(item);
-      }
-    }
-  } else if (typeof value === 'string') {
-    pushFromString(value);
-  } else {
-    return value as string[];
-  }
-
-  const unique = Array.from(new Set(collected));
-  return unique.length > 0 ? unique : undefined;
 }
 
 /** Validates and normalizes the category path parameter. */
@@ -610,162 +533,19 @@ export async function uploadVendorBatchImages(
   }
 }
 
-/**
- * Computes updates across all 6 categories to delete a flat list of URLs
- * without knowing each URL's category upfront.
- */
-export function buildMultiCategoryRemovalPlan(
+/** Merges newly uploaded batch URLs with existing arrays into Prisma scalar update fields. */
+export function mergeUploadedFulfillmentArrays(
   record: FulfillmentMediaRecord,
-  deletedUrls: string[] = [],
-): MultiCategoryRemovalPlan {
-  const targetUrls = dedupeNonEmptyStrings(deletedUrls);
-  if (targetUrls.length === 0) {
-    const media = buildAggregatedFulfillmentMedia(record);
-    return {
-      arrayUpdates: {},
-      clearPhysicalPickupVcrf: false,
-      clearPhysicalDropoffVcrf: false,
-      damageIdsToDelete: [],
-      clearEvcrfHandoverImage: false,
-      removedUrls: [],
-      remainingReferencedUrls: dedupeNonEmptyStrings([
-        ...media.pre_pickup_images,
-        ...media.post_pickup_images,
-        ...media.job_card_images,
-        ...media.dropoff_images,
-        ...media.damage_images,
-        ...media.handover_images,
-      ]),
-    };
-  }
-
-  const targetSet = new Set(targetUrls);
-  const arrayUpdates: Partial<Record<VendorFulfillmentArrayField, string[]>> = {};
-  const removedUrls: string[] = [];
-
-  for (const { fieldName } of FULFILLMENT_FILE_FIELD_CONFIG) {
-    const current = record[fieldName] ?? [];
-    const next: string[] = [];
-    let touched = false;
-    for (const url of current) {
-      if (targetSet.has(url)) {
-        removedUrls.push(url);
-        touched = true;
-      } else {
-        next.push(url);
-      }
-    }
-    if (touched) {
-      arrayUpdates[fieldName] = next;
-    }
-  }
-
-  let clearPhysicalPickupVcrf = false;
-  if (
-    record.physical_pickup_vcrf_image &&
-    targetSet.has(record.physical_pickup_vcrf_image)
-  ) {
-    clearPhysicalPickupVcrf = true;
-    removedUrls.push(record.physical_pickup_vcrf_image);
-  }
-
-  let clearPhysicalDropoffVcrf = false;
-  if (
-    record.physical_dropoff_vcrf_image &&
-    targetSet.has(record.physical_dropoff_vcrf_image)
-  ) {
-    clearPhysicalDropoffVcrf = true;
-    removedUrls.push(record.physical_dropoff_vcrf_image);
-  }
-
-  const damageIdsToDelete: number[] = [];
-  for (const dmg of record.pickup_evcrf?.damages ?? []) {
-    if (dmg?.id && dmg.image_url && targetSet.has(dmg.image_url)) {
-      damageIdsToDelete.push(dmg.id);
-      removedUrls.push(dmg.image_url);
-    }
-  }
-
-  let clearEvcrfHandoverImage = false;
-  if (
-    record.dropoff_evcrf?.handover_image &&
-    targetSet.has(record.dropoff_evcrf.handover_image)
-  ) {
-    clearEvcrfHandoverImage = true;
-    removedUrls.push(record.dropoff_evcrf.handover_image);
-  }
-
-  const removedSet = new Set(removedUrls);
-  const missingUrls = targetUrls.filter((url) => !removedSet.has(url));
-  if (missingUrls.length > 0) {
-    throw new NotFoundException(
-      `Specified deleted image URL(s) were not found on this record: ${missingUrls.join(', ')}`,
-    );
-  }
-
-  const remainingRecord: FulfillmentMediaRecord = {
-    ...record,
-    ...arrayUpdates,
-    physical_pickup_vcrf_image: clearPhysicalPickupVcrf
-      ? null
-      : record.physical_pickup_vcrf_image,
-    physical_dropoff_vcrf_image: clearPhysicalDropoffVcrf
-      ? null
-      : record.physical_dropoff_vcrf_image,
-    pickup_evcrf: record.pickup_evcrf
-      ? {
-          ...record.pickup_evcrf,
-          damages: (record.pickup_evcrf.damages ?? []).filter(
-            (d) => !d?.id || !damageIdsToDelete.includes(d.id),
-          ),
-        }
-      : record.pickup_evcrf,
-    dropoff_evcrf: record.dropoff_evcrf
-      ? {
-          ...record.dropoff_evcrf,
-          handover_image: clearEvcrfHandoverImage
-            ? null
-            : record.dropoff_evcrf.handover_image,
-        }
-      : record.dropoff_evcrf,
-  };
-
-  const remainingMedia = buildAggregatedFulfillmentMedia(remainingRecord);
-  const remainingReferencedUrls = dedupeNonEmptyStrings([
-    ...remainingMedia.pre_pickup_images,
-    ...remainingMedia.post_pickup_images,
-    ...remainingMedia.job_card_images,
-    ...remainingMedia.dropoff_images,
-    ...remainingMedia.damage_images,
-    ...remainingMedia.handover_images,
-  ]);
-
-  return {
-    arrayUpdates,
-    clearPhysicalPickupVcrf,
-    clearPhysicalDropoffVcrf,
-    damageIdsToDelete,
-    clearEvcrfHandoverImage,
-    removedUrls: Array.from(removedSet),
-    remainingReferencedUrls,
-  };
-}
-
-/** Merges removal plans with newly uploaded batch URLs into Prisma scalar update fields. */
-export function mergeBatchFulfillmentArrayUpdates(
-  record: FulfillmentMediaRecord,
-  removalPlan: MultiCategoryRemovalPlan,
   uploadedByField: Partial<Record<VendorFulfillmentArrayField, string[]>>,
 ): Partial<Record<VendorFulfillmentArrayField, string[]>> {
   const merged: Partial<Record<VendorFulfillmentArrayField, string[]>> = {};
 
   for (const { fieldName } of FULFILLMENT_FILE_FIELD_CONFIG) {
     const added = uploadedByField[fieldName] ?? [];
-    const baseAfterRemoval = removalPlan.arrayUpdates[fieldName];
-    if (added.length === 0 && baseAfterRemoval === undefined) {
+    if (added.length === 0) {
       continue;
     }
-    const base = baseAfterRemoval ?? record[fieldName] ?? [];
+    const base = record[fieldName] ?? [];
     merged[fieldName] = dedupeNonEmptyStrings([...base, ...added]);
   }
 
