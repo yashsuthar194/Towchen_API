@@ -781,10 +781,14 @@ export class AdminPackageOrderService {
       where: { id },
       include: {
         dealer: true,
-        dealer_package_order: true,
+        dealer_package_order: {
+          include: { package_plan: true },
+        },
         dealer_customer: true,
         dealer_customer_vehicle: true,
-        sub_service: true,
+        sub_service: {
+          include: { service: true },
+        },
         vendor: true,
         driver: true,
         assigned_vehicle: true,
@@ -795,6 +799,40 @@ export class AdminPackageOrderService {
       throw new NotFoundException(`Admin package order #${id} was not found.`);
     }
 
-    return this.formatOrderResponse(order);
+    let createdBy: {
+      id: number;
+      name: string;
+      email: string;
+      role: string;
+    } | null = null;
+    if (order.created_by_id) {
+      createdBy = await this.prisma.admin.findUnique({
+        where: { id: order.created_by_id },
+        select: { id: true, name: true, email: true, role: true },
+      });
+    }
+
+    const formatted = this.formatOrderResponse(order);
+    return {
+      ...formatted,
+      service: order.sub_service?.service ?? null,
+      created_by: createdBy,
+      breakdown_location: order.pickup_location_address
+        ? {
+            address: order.pickup_location_address,
+            latitude: order.pickup_latitude,
+            longitude: order.pickup_longitude,
+            place_id: order.pickup_place_id,
+          }
+        : null,
+      dropoff_location: order.drop_location_address
+        ? {
+            address: order.drop_location_address,
+            latitude: order.drop_latitude,
+            longitude: order.drop_longitude,
+            place_id: order.drop_place_id,
+          }
+        : null,
+    };
   }
 }

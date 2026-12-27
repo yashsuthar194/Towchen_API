@@ -1,5 +1,6 @@
 import {
   Controller,
+  Get,
   Post,
   Patch,
   Param,
@@ -17,14 +18,15 @@ import {
   PaginatedOrderListResponseDto,
   OrderListItemDto,
 } from './dto/order-list-response.dto';
+import { OrderDetailDto } from './dto/order-detail.dto';
 import { ReassignOrderDriverDto } from './dto/reassign-order-driver.dto';
 import { JwtAuthGuard } from 'src/services/jwt/guards/jwt-auth.guard';
 import { AdminGuard } from 'src/services/jwt/guards/admin.guard';
 import { ApiResponseDto } from 'src/core/response/decorators/api-response-dto.decorator';
 import { ResponseDto } from 'src/core/response/dto/response.dto';
 
-@ApiTags('Admin - Order')
-@Controller('admin/order')
+@ApiTags('Admin - In-App Orders')
+@Controller('admin/in-app-orders')
 @UseGuards(JwtAuthGuard, AdminGuard)
 @ApiBearerAuth('JWT-auth')
 export class AdminOrderController {
@@ -59,13 +61,31 @@ export class AdminOrderController {
   @Post()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
-    summary: 'Alias: Get paginated list of orders (Admin only)',
+    summary: 'Alias: Get paginated list of in-app orders (Admin only)',
   })
   @ApiResponseDto(PaginatedOrderListResponseDto, false, 200)
   async getOrderListAlias(
     @Body() filterDto: AdminOrderFilterDto,
   ): Promise<ResponseDto<PaginatedOrderListResponseDto>> {
     return this.getOrderList(filterDto);
+  }
+
+  /**
+   * GET /admin/in-app-orders/:id
+   * Returns full details of an in-app order by ID.
+   */
+  @Get(':id')
+  @ApiOperation({
+    summary: 'Get in-app order details by ID (Admin only)',
+    description: 'Returns full details of a single in-app order (`order` table) by ID.',
+  })
+  @ApiParam({ name: 'id', description: 'Numeric ID of the order', example: 1 })
+  @ApiResponseDto(OrderDetailDto, false, 200)
+  async findOne(
+    @Param('id', ParseIntPipe) id: number,
+  ): Promise<ResponseDto<OrderDetailDto>> {
+    const order = await this._orderService.getByIdAsync(id);
+    return ResponseDto.retrieved('Order details fetched successfully', order);
   }
 
   /**
