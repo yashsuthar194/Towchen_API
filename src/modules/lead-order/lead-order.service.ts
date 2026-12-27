@@ -37,11 +37,10 @@ import {
   UploadedFulfillmentFilesMap,
   buildAggregatedFulfillmentMedia,
   buildImageRemovalPlan,
-  buildMultiCategoryRemovalPlan,
   dedupeNonEmptyStrings,
   deleteUnusedStorageFilesBestEffort,
   getCategoryImagesFromRecord,
-  mergeBatchFulfillmentArrayUpdates,
+  mergeUploadedFulfillmentArrays,
   normalizeDeleteImageUrls,
   parseFulfillmentImageCategory,
   parseOptionalFulfillmentDate,
@@ -720,8 +719,8 @@ export class LeadOrderService {
   }
 
   /**
-   * All-in-one Save handler for Vendor modal: updates timestamps/remarks, removes deleted URLs,
-   * appends uploads across any of the 6 image categories, and completes the lead when requested.
+   * All-in-one Save handler for Vendor modal: updates timestamps/remarks,
+   * appends uploads across any of the 6 image categories, and completes an active booked lead on driver's behalf.
    */
   async saveVendorLeadFulfillmentAsync(
     vendorId: number,
@@ -741,7 +740,7 @@ export class LeadOrderService {
     const isAlreadyCompleted =
       lead.status === LeadStatus.Completed ||
       lead.order_status === OrderStatus.Completed;
-    const shouldComplete = !isAlreadyCompleted && dto.complete !== false;
+    const shouldComplete = !isAlreadyCompleted;
 
     const effectiveStart = startTime ?? lead.start_time ?? null;
     const effectivePickup = pickupTime ?? lead.pickup_time ?? null;
@@ -757,23 +756,17 @@ export class LeadOrderService {
     const hasIncomingFiles = Object.values(filesMap ?? {}).some(
       (arr) => Array.isArray(arr) && arr.length > 0,
     );
-    const hasDeletedUrls = (dto.deleted_urls?.length ?? 0) > 0;
     const hasScalarEdits =
       startTime !== undefined ||
       pickupTime !== undefined ||
       dropTime !== undefined ||
       dto.remarks !== undefined;
 
-    if (!shouldComplete && !hasIncomingFiles && !hasDeletedUrls && !hasScalarEdits) {
+    if (!shouldComplete && !hasIncomingFiles && !hasScalarEdits) {
       throw new BadRequestException(
-        'No timestamp, remark, image upload, image deletion, or completion changes provided',
+        'No timestamp, remark, or image upload changes provided',
       );
     }
-
-    const removalPlan = buildMultiCategoryRemovalPlan(
-      lead as any,
-      dto.deleted_urls ?? [],
-    );
 
     const { uploadedByField, allUploadedUrls } = await uploadVendorBatchImages(
       this._storageService,
@@ -782,53 +775,31 @@ export class LeadOrderService {
       filesMap,
     );
 
-    const mergedArrays = mergeBatchFulfillmentArrayUpdates(
+    const mergedArrays = mergeUploadedFulfillmentArrays(
       lead as any,
-      removalPlan,
       uploadedByField,
     );
 
     try {
-      await this.prisma.$transaction(async (tx) => {
-        if (removalPlan.damageIdsToDelete.length > 0) {
-          await tx.lead_pickup_evcrf_damage.deleteMany({
-            where: { id: { in: removalPlan.damageIdsToDelete } },
-          });
-        }
-
-        if (removalPlan.clearEvcrfHandoverImage && lead.dropoff_evcrf?.id) {
-          await tx.lead_dropoff_evcrf.update({
-            where: { id: lead.dropoff_evcrf.id },
-            data: { handover_image: null },
-          });
-        }
-
-        await tx.lead.update({
-          where: { id: leadId },
-          data: {
-            ...mergedArrays,
-            ...(removalPlan.clearPhysicalPickupVcrf && {
-              physical_pickup_vcrf_image: null,
-            }),
-            ...(removalPlan.clearPhysicalDropoffVcrf && {
-              physical_dropoff_vcrf_image: null,
-            }),
-            ...(startTime !== undefined && { start_time: startTime }),
-            ...(pickupTime !== undefined && { pickup_time: pickupTime }),
-            ...(shouldComplete
-              ? { completion_time: effectiveDrop! }
-              : dropTime !== undefined
-              ? { completion_time: dropTime }
-              : {}),
-            ...(dto.remarks !== undefined && { remarks: dto.remarks }),
-            ...(shouldComplete && {
-              status: LeadStatus.Completed,
-              order_status: OrderStatus.Completed,
-              completed_by_role: Role.Vendor,
-              completed_by_id: vendorId,
-            }),
-          },
-        });
+      await this.prisma.lead.update({
+        where: { id: leadId },
+        data: {
+          ...mergedArrays,
+          ...(startTime !== undefined && { start_time: startTime }),
+          ...(pickupTime !== undefined && { pickup_time: pickupTime }),
+          ...(shouldComplete
+            ? { completion_time: effectiveDrop! }
+            : dropTime !== undefined
+            ? { completion_time: dropTime }
+            : {}),
+          ...(dto.remarks !== undefined && { remarks: dto.remarks }),
+          ...(shouldComplete && {
+            status: LeadStatus.Completed,
+            order_status: OrderStatus.Completed,
+            completed_by_role: Role.Vendor,
+            completed_by_id: vendorId,
+          }),
+        },
       });
     } catch (error) {
       await deleteUnusedStorageFilesBestEffort(
@@ -839,13 +810,6 @@ export class LeadOrderService {
       );
       throw error;
     }
-
-    await deleteUnusedStorageFilesBestEffort(
-      this._storageService,
-      removalPlan.removedUrls,
-      [...removalPlan.remainingReferencedUrls, ...allUploadedUrls],
-      this.logger,
-    );
 
     return this.getVendorLeadByIdAsync(vendorId, leadId);
   }

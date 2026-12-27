@@ -5,15 +5,12 @@ import {
   VendorFulfillmentImageCategory,
   buildAggregatedFulfillmentMedia,
   buildImageRemovalPlan,
-  buildMultiCategoryRemovalPlan,
   deleteUnusedStorageFilesBestEffort,
   extractR2FileKey,
-  mergeBatchFulfillmentArrayUpdates,
+  mergeUploadedFulfillmentArrays,
   normalizeDeleteImageUrls,
   parseFulfillmentEntityType,
   parseFulfillmentImageCategory,
-  parseMultipartStringArray,
-  parseOptionalBooleanFlag,
   parseOptionalFulfillmentDate,
   validateFulfillmentTimeline,
 } from './vendor-fulfillment.helper';
@@ -203,7 +200,7 @@ describe('vendor-fulfillment.helper', () => {
     expect(storageMock.deleteFileAsync).toHaveBeenCalledWith('order/1/a.jpg');
   });
 
-  it('parses entityType, multipart booleans, multipart string arrays, and merges multi-category updates', () => {
+  it('parses entityType and merges uploaded batch arrays cleanly', () => {
     expect(parseFulfillmentEntityType('ORDER')).toBe(
       VendorFulfillmentEntityType.ORDER,
     );
@@ -214,35 +211,18 @@ describe('vendor-fulfillment.helper', () => {
       BadRequestException,
     );
 
-    expect(parseOptionalBooleanFlag('true')).toBe(true);
-    expect(parseOptionalBooleanFlag('false')).toBe(false);
-    expect(parseOptionalBooleanFlag('  ')).toBeUndefined();
-    expect(() => parseOptionalBooleanFlag('maybe')).toThrow(
-      BadRequestException,
-    );
-
-    expect(parseMultipartStringArray('["u1","u2","u1"]')).toEqual(['u1', 'u2']);
-    expect(parseMultipartStringArray(['u1', '  '])).toEqual(['u1']);
-    expect(parseMultipartStringArray('   ')).toBeUndefined();
-
     const record = {
       pre_pickup_images: ['pre-1.jpg', 'pre-2.jpg'],
       post_pickup_images: [],
       job_card_images: [],
-      physical_pickup_vcrf_image: 'vcrf-p.jpg',
     };
-    const removalPlan = buildMultiCategoryRemovalPlan(record, [
-      'pre-1.jpg',
-      'vcrf-p.jpg',
-    ]);
-    expect(removalPlan.clearPhysicalPickupVcrf).toBe(true);
 
-    const merged = mergeBatchFulfillmentArrayUpdates(record, removalPlan, {
-      pre_pickup_images: ['pre-3.jpg'],
+    const merged = mergeUploadedFulfillmentArrays(record, {
+      pre_pickup_images: ['pre-2.jpg', 'pre-3.jpg'],
       damage_images: ['dmg-1.jpg'],
     });
     expect(merged).toEqual({
-      pre_pickup_images: ['pre-2.jpg', 'pre-3.jpg'],
+      pre_pickup_images: ['pre-1.jpg', 'pre-2.jpg', 'pre-3.jpg'],
       damage_images: ['dmg-1.jpg'],
     });
   });

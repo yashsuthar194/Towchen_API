@@ -2,7 +2,6 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import {
   IsArray,
-  IsBoolean,
   IsOptional,
   IsString,
   MaxLength,
@@ -11,8 +10,6 @@ import { emptyToUndefined } from 'src/core/utils/dto-transform.util';
 import {
   VendorFulfillmentEntityType,
   VendorFulfillmentImageCategory,
-  parseMultipartStringArray,
-  parseOptionalBooleanFlag,
 } from 'src/shared/helper/vendor-fulfillment.helper';
 import { OrderDetailDto } from './order-detail.dto';
 import { LeadOrderDetailDto } from '../../lead-order/dto/lead-order-detail.dto';
@@ -88,30 +85,7 @@ export class UpdateVendorFulfillmentTimestampsDto {
 
 export class VendorCompleteFulfillmentDto extends UpdateVendorFulfillmentTimestampsDto {}
 
-export class SaveVendorFulfillmentDto extends UpdateVendorFulfillmentTimestampsDto {
-  @ApiPropertyOptional({
-    description:
-      'Whether to mark the Order/Lead Completed upon Save. ' +
-      'Defaults to true for incomplete records; set false to save timestamps/images as a draft only.',
-    default: true,
-    example: true,
-  })
-  @IsOptional()
-  @Transform(({ value }) => parseOptionalBooleanFlag(value))
-  @IsBoolean()
-  complete?: boolean;
-
-  @ApiPropertyOptional({
-    description:
-      'Image URLs removed in the modal across any of the 6 cards (accepts JSON array string, repeated form fields, or single URL string)',
-    type: [String],
-  })
-  @IsOptional()
-  @Transform(({ value }) => parseMultipartStringArray(value))
-  @IsArray()
-  @IsString({ each: true })
-  deleted_urls?: string[];
-}
+export class SaveVendorFulfillmentDto extends UpdateVendorFulfillmentTimestampsDto {}
 
 export class VendorUnifiedFulfillmentResponseDto {
   @ApiProperty({ enum: VendorFulfillmentEntityType })

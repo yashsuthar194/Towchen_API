@@ -169,7 +169,7 @@ describe('VendorFulfillmentController (Unified Save API for Order & Lead)', () =
     await moduleRef.close();
   });
 
-  it('parses multipart string fields cleanly via ValidationPipe (booleans, deleted_urls JSON/array/blank)', async () => {
+  it('transforms multipart string fields cleanly via ValidationPipe and strips removed complete/deleted_urls', async () => {
     const pipe = new ValidationPipe({ transform: true, whitelist: true });
 
     const parsed = (await pipe.transform(
@@ -178,8 +178,8 @@ describe('VendorFulfillmentController (Unified Save API for Order & Lead)', () =
         pickup_time: '',
         drop_time: '2026-12-23T11:00:00.000Z',
         complete: 'false',
-        deleted_urls: '["https://cdn.example.com/a.jpg","https://cdn.example.com/b.jpg"]',
-        remarks: '  Draft save  ',
+        deleted_urls: '["https://cdn.example.com/a.jpg"]',
+        remarks: '  Saved notes  ',
       },
       { type: 'body', metatype: SaveVendorFulfillmentDto },
     )) as SaveVendorFulfillmentDto;
@@ -188,23 +188,11 @@ describe('VendorFulfillmentController (Unified Save API for Order & Lead)', () =
       start_time: '2026-12-23T10:00:00.000Z',
       pickup_time: undefined,
       drop_time: '2026-12-23T11:00:00.000Z',
-      complete: false,
-      deleted_urls: [
-        'https://cdn.example.com/a.jpg',
-        'https://cdn.example.com/b.jpg',
-      ],
-      remarks: 'Draft save',
+      remarks: 'Saved notes',
     });
-
-    await expect(
-      pipe.transform(
-        { complete: 'not-a-bool' },
-        { type: 'body', metatype: SaveVendorFulfillmentDto },
-      ),
-    ).rejects.toThrow(BadRequestException);
   });
 
-  it('saves timestamps, multi-card uploads, cross-card deletions, and completes an Order in one request', async () => {
+  it('saves timestamps, multi-card uploads, and completes an active Order in one request', async () => {
     prismaMock.order.findUnique.mockResolvedValue({ ...baseOrder });
     prismaMock.order.update.mockResolvedValue({
       ...baseOrder,
@@ -217,15 +205,13 @@ describe('VendorFulfillmentController (Unified Save API for Order & Lead)', () =
       completed_by_id: 7,
       pickup_time: new Date('2026-12-23T10:30:00.000Z'),
       completion_time: new Date('2026-12-23T11:45:00.000Z'),
-      physical_pickup_vcrf_image: null,
       pre_pickup_images: [
+        'https://cdn.example.com/order/55/pre-old.jpg',
         'https://cdn.example.com/order/55/vendor/pre-pickup/0/pre-new.jpg',
       ],
       job_card_images: [
         'https://cdn.example.com/order/55/vendor/job-card/0/jc-new.jpg',
       ],
-      pickup_evcrf: { id: 400, damages: [] },
-      dropoff_evcrf: { id: 401, handover_image: null },
       driver: { ...baseOrder.driver },
     });
 
@@ -238,12 +224,6 @@ describe('VendorFulfillmentController (Unified Save API for Order & Lead)', () =
         pickup_time: '2026-12-23T10:30:00.000Z',
         drop_time: '2026-12-23T11:45:00.000Z',
         remarks: 'All done in one save',
-        deleted_urls: [
-          'https://cdn.example.com/order/55/pre-old.jpg',
-          'https://cdn.example.com/order/55/vcrf-p.jpg',
-          'https://cdn.example.com/order/55/dmg-old.jpg',
-          'https://cdn.example.com/order/55/ho-old.jpg',
-        ],
       },
       {
         pre_pickup_images: [makeFile('pre-new.jpg')],
@@ -251,23 +231,16 @@ describe('VendorFulfillmentController (Unified Save API for Order & Lead)', () =
       },
     );
 
-    expect(prismaMock.pickup_evcrf_damage.deleteMany).toHaveBeenCalledWith({
-      where: { id: { in: [88] } },
-    });
-    expect(prismaMock.dropoff_evcrf.update).toHaveBeenCalledWith({
-      where: { id: 401 },
-      data: { handover_image: null },
-    });
     expect(prismaMock.order.update).toHaveBeenCalledWith({
       where: { id: 55 },
       data: expect.objectContaining({
         pre_pickup_images: [
+          'https://cdn.example.com/order/55/pre-old.jpg',
           'https://cdn.example.com/order/55/vendor/pre-pickup/0/pre-new.jpg',
         ],
         job_card_images: [
           'https://cdn.example.com/order/55/vendor/job-card/0/jc-new.jpg',
         ],
-        physical_pickup_vcrf_image: null,
         status: OrderStatus.Completed,
         completed_by_role: Role.Vendor,
         completed_by_id: 7,
@@ -288,14 +261,13 @@ describe('VendorFulfillmentController (Unified Save API for Order & Lead)', () =
       }),
       prismaMock,
     );
-    expect(storageMock.deleteFileAsync).toHaveBeenCalledTimes(4);
     expect(res.data?.entity_type).toBe(VendorFulfillmentEntityType.ORDER);
     expect(res.data?.completed).toBe(true);
     expect(res.data?.order?.is_completed_by_vendor).toBe(true);
     expect(res.data?.lead).toBeNull();
   });
 
-  it('supports draft save (complete=false) and editing an already-Completed Order without double voucher credit', async () => {
+  it('allows idempotent updates on an already-Completed Order without double voucher credit', async () => {
     prismaMock.order.findUnique.mockResolvedValue({
       ...baseOrder,
       status: OrderStatus.Completed,
@@ -331,7 +303,7 @@ describe('VendorFulfillmentController (Unified Save API for Order & Lead)', () =
     expect(res.data?.completed).toBe(true);
   });
 
-  it('saves uploads, deletions, timestamps, and completes a booked Lead in one request', async () => {
+  it('saves uploads, timestamps, and completes a booked Lead in one request', async () => {
     prismaMock.lead.findUnique
       .mockResolvedValueOnce({ ...baseLead })
       .mockResolvedValueOnce({
@@ -340,7 +312,6 @@ describe('VendorFulfillmentController (Unified Save API for Order & Lead)', () =
         order_status: OrderStatus.Completed,
         completed_by_role: Role.Vendor,
         completed_by_id: 7,
-        physical_dropoff_vcrf_image: null,
         handover_images: [
           'https://cdn.example.com/lead-order/21/vendor/handover/0/ho.jpg',
         ],
@@ -355,7 +326,6 @@ describe('VendorFulfillmentController (Unified Save API for Order & Lead)', () =
       {
         pickup_time: '2026-12-23T09:30:00.000Z',
         drop_time: '2026-12-23T10:30:00.000Z',
-        deleted_urls: ['https://cdn.example.com/lead-order/21/vcrf-drop.jpg'],
       },
       {
         handover_images: [makeFile('ho.jpg')],
@@ -365,7 +335,6 @@ describe('VendorFulfillmentController (Unified Save API for Order & Lead)', () =
     expect(prismaMock.lead.update).toHaveBeenCalledWith({
       where: { id: 21 },
       data: expect.objectContaining({
-        physical_dropoff_vcrf_image: null,
         handover_images: [
           'https://cdn.example.com/lead-order/21/vendor/handover/0/ho.jpg',
         ],
@@ -437,8 +406,8 @@ describe('VendorFulfillmentController (Unified Save API for Order & Lead)', () =
           'start_time',
           'pickup_time',
           'drop_time',
-          'complete',
-          'deleted_urls',
+          'completion_time',
+          'remarks',
           'pre_pickup_images',
           'post_pickup_images',
           'job_card_images',
@@ -447,6 +416,8 @@ describe('VendorFulfillmentController (Unified Save API for Order & Lead)', () =
           'handover_images',
         ]),
       );
+      expect(Object.keys(multipartProps ?? {})).not.toContain('complete');
+      expect(Object.keys(multipartProps ?? {})).not.toContain('deleted_urls');
     } finally {
       await app.close();
     }

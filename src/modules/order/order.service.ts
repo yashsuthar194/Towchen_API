@@ -58,11 +58,10 @@ import {
   VendorFulfillmentImageCategory,
   buildAggregatedFulfillmentMedia,
   buildImageRemovalPlan,
-  buildMultiCategoryRemovalPlan,
   dedupeNonEmptyStrings,
   deleteUnusedStorageFilesBestEffort,
   getCategoryImagesFromRecord,
-  mergeBatchFulfillmentArrayUpdates,
+  mergeUploadedFulfillmentArrays,
   normalizeDeleteImageUrls,
   parseFulfillmentImageCategory,
   parseOptionalFulfillmentDate,
@@ -1731,8 +1730,8 @@ export class OrderService {
   }
 
   /**
-   * All-in-one Save handler for Vendor modal: updates timestamps/remarks, removes deleted URLs,
-   * appends uploads across any of the 6 image categories, and completes the order when requested.
+   * All-in-one Save handler for Vendor modal: updates timestamps/remarks,
+   * appends uploads across any of the 6 image categories, and completes an active order on driver's behalf.
    */
   async saveVendorOrderFulfillmentAsync(
     vendorId: number,
@@ -1754,7 +1753,7 @@ export class OrderService {
     );
 
     const isAlreadyCompleted = order.status === OrderStatus.Completed;
-    const shouldComplete = !isAlreadyCompleted && dto.complete !== false;
+    const shouldComplete = !isAlreadyCompleted;
 
     const effectiveStart = startTime ?? order.start_time ?? null;
     const effectivePickup = pickupTime ?? order.pickup_time ?? null;
@@ -1770,23 +1769,17 @@ export class OrderService {
     const hasIncomingFiles = Object.values(filesMap ?? {}).some(
       (arr) => Array.isArray(arr) && arr.length > 0,
     );
-    const hasDeletedUrls = (dto.deleted_urls?.length ?? 0) > 0;
     const hasScalarEdits =
       startTime !== undefined ||
       pickupTime !== undefined ||
       dropTime !== undefined ||
       dto.remarks !== undefined;
 
-    if (!shouldComplete && !hasIncomingFiles && !hasDeletedUrls && !hasScalarEdits) {
+    if (!shouldComplete && !hasIncomingFiles && !hasScalarEdits) {
       throw new BadRequestException(
-        'No timestamp, remark, image upload, image deletion, or completion changes provided',
+        'No timestamp, remark, or image upload changes provided',
       );
     }
-
-    const removalPlan = buildMultiCategoryRemovalPlan(
-      order as any,
-      dto.deleted_urls ?? [],
-    );
 
     const { uploadedByField, allUploadedUrls, uploadedCategories } =
       await uploadVendorBatchImages(
@@ -1796,35 +1789,15 @@ export class OrderService {
         filesMap,
       );
 
-    const mergedArrays = mergeBatchFulfillmentArrayUpdates(
+    const mergedArrays = mergeUploadedFulfillmentArrays(
       order as any,
-      removalPlan,
       uploadedByField,
     );
 
     try {
       await this._prisma.$transaction(async (tx) => {
-        if (removalPlan.damageIdsToDelete.length > 0) {
-          await tx.pickup_evcrf_damage.deleteMany({
-            where: { id: { in: removalPlan.damageIdsToDelete } },
-          });
-        }
-
-        if (removalPlan.clearEvcrfHandoverImage && order.dropoff_evcrf?.id) {
-          await tx.dropoff_evcrf.update({
-            where: { id: order.dropoff_evcrf.id },
-            data: { handover_image: null },
-          });
-        }
-
         const updateData: Prisma.orderUpdateInput = {
           ...mergedArrays,
-          ...(removalPlan.clearPhysicalPickupVcrf && {
-            physical_pickup_vcrf_image: null,
-          }),
-          ...(removalPlan.clearPhysicalDropoffVcrf && {
-            physical_dropoff_vcrf_image: null,
-          }),
           ...(startTime !== undefined && { start_time: startTime }),
           ...(pickupTime !== undefined && { pickup_time: pickupTime }),
           ...(shouldComplete
@@ -1874,7 +1847,6 @@ export class OrderService {
               new_status: shouldComplete ? OrderStatus.Completed : order.status,
               uploaded_categories: uploadedCategories,
               uploaded_count: allUploadedUrls.length,
-              removed_count: removalPlan.removedUrls.length,
               start_time: effectiveStart,
               pickup_time: effectivePickup,
               completion_time: effectiveDrop,
@@ -1892,13 +1864,6 @@ export class OrderService {
       );
       throw error;
     }
-
-    await deleteUnusedStorageFilesBestEffort(
-      this._storageService,
-      removalPlan.removedUrls,
-      [...removalPlan.remainingReferencedUrls, ...allUploadedUrls],
-      this._logger,
-    );
 
     return this.getVendorOrderByIdAsync(vendorId, orderId);
   }
