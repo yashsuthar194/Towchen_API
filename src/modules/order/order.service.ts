@@ -1341,12 +1341,18 @@ export class OrderService {
 
     const jobCardType = order.is_physical_vcrf_for_pickup ? 'VCRF' : 'EVCRF';
     const hasDispute = Boolean(order.disputes && order.disputes.length > 0);
+    const isScheduledOrder = Boolean(
+      order.scheduled_order_id ||
+        order.scheduled_order ||
+        order.status === OrderStatus.Scheduled,
+    );
 
     return {
       id: order.id,
       formated_id: order.formated_id,
       status: order.status,
       type: order.type,
+      booking_type: isScheduledOrder ? 'scheduled' : 'current',
       fleet_type: order.fleet_type,
       customer_id: order.customer_id,
       vendor_id: order.vendor_id,

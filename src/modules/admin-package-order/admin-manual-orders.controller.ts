@@ -16,7 +16,7 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { AdminPackageOrderService } from './admin-package-order.service';
-import { AdminPackageOrderQueryDto } from './dto/admin-package-order-query.dto';
+import { AdminManualOrdersQueryDto } from './dto/admin-package-order-query.dto';
 import {
   AdminPackageOrderListResponseDto,
   AdminPackageOrderResponseDto,
@@ -41,7 +41,7 @@ export class AdminManualOrdersController {
       'Provides a paginated, searchable list of manually created package orders (`admin_package_order` table) for the Admin Dashboard.',
   })
   @ApiResponseDto(AdminPackageOrderListResponseDto, false, 200)
-  async getOrderList(@Body() query: AdminPackageOrderQueryDto) {
+  async getOrderList(@Body() query: AdminManualOrdersQueryDto) {
     const result = await this.service.findAllAsync(query);
     return ResponseDto.retrieved(
       'Admin package orders retrieved successfully',

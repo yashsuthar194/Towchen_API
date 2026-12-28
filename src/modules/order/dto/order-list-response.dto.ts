@@ -177,6 +177,14 @@ export class OrderListItemDto {
   @ApiProperty({ enum: OrderType })
   type: OrderType;
 
+  @ApiProperty({
+    enum: ['scheduled', 'current'],
+    example: 'current',
+    description:
+      "Indicates whether the order is a 'scheduled' order or a 'current' (immediate) order",
+  })
+  booking_type: 'scheduled' | 'current';
+
   @ApiProperty({ description: 'ID of the sub-service (Fleet Type)' })
   fleet_type: number;
 

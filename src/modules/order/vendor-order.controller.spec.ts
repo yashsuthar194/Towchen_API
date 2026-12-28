@@ -327,4 +327,59 @@ describe('Vendor order list (page, limit, search, and active_tab)', () => {
     const countArgs = prismaMock.order.count.mock.calls[0][0];
     expect(countArgs.where).toEqual({ vendor_id: 7 });
   });
+
+  it('returns booking_type as "current" for regular orders and "scheduled" for scheduled orders', async () => {
+    const currentResult = await controller.getOrderList(
+      { user: { id: 7 } },
+      { page: 1, limit: 10 },
+    );
+    expect(currentResult.data?.items[0].booking_type).toBe('current');
+
+    prismaMock.order.findMany.mockResolvedValueOnce([
+      {
+        id: 102,
+        formated_id: 'ORD0000102',
+        status: OrderStatus.Assigned,
+        type: OrderType.Standard,
+        fleet_type: 2,
+        customer_id: 11,
+        vendor_id: 7,
+        driver_id: 12,
+        vehicle_id: 8,
+        service_id: 1,
+        sub_service_id: 2,
+        final_amount: 1500,
+        discount_amount: 0,
+        voucher: null,
+        created_at: new Date('2026-12-01T10:00:00.000Z'),
+        updated_at: new Date('2026-12-01T10:05:00.000Z'),
+        assign_time: null,
+        scheduled_order_id: 55,
+        scheduled_order: {
+          scheduled_at: new Date('2026-12-02T10:00:00.000Z'),
+          timezone: 'Asia/Kolkata',
+        },
+        start_time: null,
+        completion_time: null,
+        remarks: null,
+        cancel_reason: null,
+        is_physical_vcrf_for_pickup: false,
+        disputes: [],
+        customer: null,
+        customer_vehicle: null,
+        vendor: null,
+        driver: null,
+        vehicle: null,
+        service: { id: 1, name: 'Towing' },
+        sub_service: null,
+        locations: [],
+      },
+    ]);
+
+    const scheduledResult = await controller.getOrderList(
+      { user: { id: 7 } },
+      { page: 1, limit: 10 },
+    );
+    expect(scheduledResult.data?.items[0].booking_type).toBe('scheduled');
+  });
 });

@@ -65,3 +65,24 @@ export class AdminPackageOrderQueryDto {
   @IsString()
   search?: string;
 }
+
+export class AdminManualOrdersQueryDto {
+  @ApiPropertyOptional({ example: 1, default: 1 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  page?: number = 1;
+
+  @ApiPropertyOptional({ example: 10, default: 10 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  limit?: number = 10;
+
+  @ApiPropertyOptional({
+    description: 'Search by formatted ID, customer name, customer number, vehicle reg, or chassis',
+  })
+  @IsOptional()
+  @IsString()
+  search?: string;
+}
