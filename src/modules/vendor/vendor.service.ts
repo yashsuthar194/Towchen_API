@@ -14,7 +14,7 @@ import { CallerService } from 'src/services/jwt/caller.service';
 import { JwtService } from 'src/services/jwt/jwt.service';
 import { UpsertVendorAddressDto } from './dto/upsert-vendor-address.dto';
 import { LocationService } from '../location/location.service';
-import { Prisma, SignatureType, Role, OrderStatus, DispatchRoundStatus, ReviewUserType, LocationCategory, DriverStatus, VehicleStatus } from '@prisma/client';
+import { Prisma, SignatureType, Role, OrderStatus, LeadStatus, DispatchRoundStatus, ReviewUserType, LocationCategory, DriverStatus, VehicleStatus } from '@prisma/client';
 import {
   buildPaginationMeta,
   normalizePagination,
@@ -24,6 +24,10 @@ import {
   VendorDriverStatusCountsDto,
   VendorVehicleStatusCountsDto,
 } from './dto/vendor-status-counts.dto';
+import {
+  VendorDashboardQueryDto,
+  VendorDashboardResponseDto,
+} from './dto/vendor-dashboard.dto';
 
 /**
  * Allowed document types for individual document upload.
@@ -748,7 +752,194 @@ export class VendorService {
     return this.buildStatusCounts(Object.values(VehicleStatus), groups);
   }
 
+  /**
+   * Returns dashboard KPI counts and rating summary strictly scoped to the
+   * authenticated vendor. Optional `start_date`/`end_date` filters apply to
+   * transactional records (orders, manual orders, and leads) via `created_at`.
+   */
+  async getMyDashboardAsync(
+    query: VendorDashboardQueryDto = {},
+  ): Promise<VendorDashboardResponseDto> {
+    const vendorId = this._callerService.getUserId();
+    const dateRange = this.buildDashboardDateRange(
+      query.start_date,
+      query.end_date,
+    );
+
+    const createdAtFilter = dateRange ? { created_at: dateRange } : {};
+    const dashboardOrderStatuses: OrderStatus[] = [
+      OrderStatus.New,
+      OrderStatus.Assigned,
+      OrderStatus.InProgress,
+      OrderStatus.Completed,
+      OrderStatus.Closed,
+    ];
+
+    const [orderGroups, manualOrdersCount, leadGroups, drivers, vehiclesCount] =
+      await Promise.all([
+        this._prismaService.order.groupBy({
+          by: ['status'],
+          where: {
+            vendor_id: vendorId,
+            status: { in: dashboardOrderStatuses },
+            ...createdAtFilter,
+          },
+          _count: {
+            _all: true,
+          },
+        }),
+        this._prismaService.admin_package_order.count({
+          where: {
+            vendor_id: vendorId,
+            ...createdAtFilter,
+          },
+        }),
+        this._prismaService.lead.groupBy({
+          by: ['status', 'order_status'],
+          where: {
+            vendor_id: vendorId,
+            ...createdAtFilter,
+          },
+          _count: {
+            _all: true,
+          },
+        }),
+        this._prismaService.driver.findMany({
+          where: {
+            vendor_id: vendorId,
+            is_deleted: false,
+          },
+          select: {
+            average_rating: true,
+          },
+        }),
+        this._prismaService.vehicle.count({
+          where: {
+            vendor_id: vendorId,
+            is_deleted: false,
+          },
+        }),
+      ]);
+
+    const orderCounts: Record<OrderStatus, number> = {
+      [OrderStatus.New]: 0,
+      [OrderStatus.Assigned]: 0,
+      [OrderStatus.OtpPending]: 0,
+      [OrderStatus.InProgress]: 0,
+      [OrderStatus.Completed]: 0,
+      [OrderStatus.Closed]: 0,
+      [OrderStatus.Scheduled]: 0,
+      [OrderStatus.Cancelled]: 0,
+    };
+    for (const group of orderGroups) {
+      orderCounts[group.status] = group._count._all;
+    }
+
+    let newLeads = 0;
+    let assignedLeads = 0;
+    let inProgressLeads = 0;
+    let completedLeads = 0;
+    let closedLeads = 0;
+
+    for (const group of leadGroups) {
+      const count = group._count._all;
+      if (group.status === LeadStatus.New) {
+        newLeads += count;
+      }
+      if (group.order_status === OrderStatus.Assigned) {
+        assignedLeads += count;
+      }
+      if (group.order_status === OrderStatus.InProgress) {
+        inProgressLeads += count;
+      }
+      if (
+        group.status === LeadStatus.Completed ||
+        group.order_status === OrderStatus.Completed
+      ) {
+        completedLeads += count;
+      }
+      if (group.order_status === OrderStatus.Closed) {
+        closedLeads += count;
+      }
+    }
+
+    const ratedDrivers = drivers.filter((d) => d.average_rating > 0);
+    const averageRating =
+      ratedDrivers.length > 0
+        ? Math.round(
+            (ratedDrivers.reduce((sum, d) => sum + d.average_rating, 0) /
+              ratedDrivers.length) *
+              100,
+          ) / 100
+        : 0;
+
+    return {
+      orders: {
+        new_orders: orderCounts[OrderStatus.New],
+        assigned_orders: orderCounts[OrderStatus.Assigned],
+        in_progress_orders: orderCounts[OrderStatus.InProgress],
+        completed_orders: orderCounts[OrderStatus.Completed],
+        closed_orders: orderCounts[OrderStatus.Closed],
+        manual_orders: manualOrdersCount,
+      },
+      leads: {
+        new_leads: newLeads,
+        assigned_leads: assignedLeads,
+        in_progress_leads: inProgressLeads,
+        completed_leads: completedLeads,
+        closed_leads: closedLeads,
+      },
+      team_management: {
+        my_team: drivers.length,
+      },
+      vehicle_management: {
+        my_vehicles: vehiclesCount,
+      },
+      ratings: {
+        my_ratings: averageRating,
+      },
+    };
+  }
+
   //#region Private Function
+  private buildDashboardDateRange(
+    startDate?: string,
+    endDate?: string,
+  ): Prisma.DateTimeFilter | undefined {
+    const range: Prisma.DateTimeFilter = {};
+    let parsedStart: Date | undefined;
+    let parsedEnd: Date | undefined;
+
+    if (startDate?.trim()) {
+      const trimmed = startDate.trim();
+      const iso = /^\d{4}-\d{2}-\d{2}$/.test(trimmed)
+        ? `${trimmed}T00:00:00.000Z`
+        : trimmed;
+      parsedStart = new Date(iso);
+      if (isNaN(parsedStart.getTime())) {
+        throw new BadRequestException('Invalid start_date value');
+      }
+      range.gte = parsedStart;
+    }
+
+    if (endDate?.trim()) {
+      const trimmed = endDate.trim();
+      const iso = /^\d{4}-\d{2}-\d{2}$/.test(trimmed)
+        ? `${trimmed}T23:59:59.999Z`
+        : trimmed;
+      parsedEnd = new Date(iso);
+      if (isNaN(parsedEnd.getTime())) {
+        throw new BadRequestException('Invalid end_date value');
+      }
+      range.lte = parsedEnd;
+    }
+
+    if (parsedStart && parsedEnd && parsedStart > parsedEnd) {
+      throw new BadRequestException('start_date cannot be greater than end_date');
+    }
+
+    return Object.keys(range).length > 0 ? range : undefined;
+  }
   private buildStatusCounts<T extends string>(
     statuses: readonly T[],
     groups: Array<{ status: T; _count: { _all: number } }>,

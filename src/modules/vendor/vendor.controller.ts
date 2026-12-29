@@ -8,6 +8,7 @@ import {
   Param,
   Post,
   Put,
+  Query,
   UploadedFile,
   UseInterceptors,
   UseGuards,
@@ -30,6 +31,10 @@ import {
   VendorDriverStatusCountsDto,
   VendorVehicleStatusCountsDto,
 } from './dto/vendor-status-counts.dto';
+import {
+  VendorDashboardQueryDto,
+  VendorDashboardResponseDto,
+} from './dto/vendor-dashboard.dto';
 import { ResponseDto } from 'src/core/response/dto/response.dto';
 import {
   ApiResponseDto,
@@ -113,6 +118,35 @@ export class VendorController {
     return ResponseDto.retrieved(
       'Driver status counts retrieved successfully',
       counts,
+    );
+  }
+
+  /**
+   * Retrieves dashboard summary KPIs and rating for the currently authenticated vendor.
+   */
+  @UseGuards(JwtAuthGuard, VendorGuard)
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({
+    summary: 'Get vendor dashboard summary (Vendor only)',
+    description:
+      'Returns all dashboard card metrics scoped strictly to the authenticated vendor:\n' +
+      '- **orders**: `new_orders`, `assigned_orders`, `in_progress_orders`, `completed_orders`, `closed_orders`, `manual_orders`\n' +
+      '- **leads**: `new_leads`, `assigned_leads`, `in_progress_leads`, `completed_leads`, `closed_leads`\n' +
+      '- **team_management**: `my_team`\n' +
+      '- **vehicle_management**: `my_vehicles`\n' +
+      '- **ratings**: `my_ratings`\n\n' +
+      'Optional `start_date` and `end_date` query params filter transactional metrics (`orders`, `manual_orders`, `leads`) by `created_at`. ' +
+      'Team count, vehicle count, and vendor rating always reflect current active portfolio totals.',
+  })
+  @ApiResponseDto(VendorDashboardResponseDto, false, 200)
+  @Get('dashboard')
+  async getDashboard(
+    @Query() query: VendorDashboardQueryDto,
+  ): Promise<ResponseDto<VendorDashboardResponseDto>> {
+    const dashboard = await this._vendorService.getMyDashboardAsync(query);
+    return ResponseDto.retrieved(
+      'Vendor dashboard retrieved successfully',
+      dashboard,
     );
   }
 
