@@ -275,18 +275,43 @@ export class DispatchService {
 
     if (availableDrivers.length === 0) return [];
 
-    // 2. Calculate Haversine distance for every available driver
-    const withDistance = availableDrivers.map((d) => ({
-      driver: d,
-      driverId: d.id,
-      vendorId: d.vendor_id,
-      distanceKm: Utility.calculateHaversineDistanceKm(
-        d.serviceLocation!.latitude,
-        d.serviceLocation!.longitude,
-        breakdownLat,
-        breakdownLng,
-      ),
-    }));
+    // 2. Calculate distance using fresh live GPS (opt-in via USE_LIVE_LOCATION_DISPATCH=true),
+    //    always falling back to shared driver.serviceLocation if missing or stale.
+    const useLiveLocation = process.env.USE_LIVE_LOCATION_DISPATCH === 'true';
+    const liveLocationByDriver = new Map<number, { lat: number; lng: number }>();
+
+    if (useLiveLocation) {
+      const freshCutoff = new Date(now.getTime() - 5 * 60 * 1000);
+      const liveRows = await this.prisma.driver_live_location.findMany({
+        where: {
+          driver_id: { in: availableDrivers.map((d) => d.id) },
+          is_on_duty: true,
+          updated_at: { gte: freshCutoff },
+        },
+        select: { driver_id: true, lat: true, lng: true },
+      });
+      for (const row of liveRows) {
+        liveLocationByDriver.set(row.driver_id, { lat: row.lat, lng: row.lng });
+      }
+    }
+
+    const withDistance = availableDrivers.map((d) => {
+      const origin = liveLocationByDriver.get(d.id) ?? {
+        lat: d.serviceLocation!.latitude,
+        lng: d.serviceLocation!.longitude,
+      };
+      return {
+        driver: d,
+        driverId: d.id,
+        vendorId: d.vendor_id,
+        distanceKm: Utility.calculateHaversineDistanceKm(
+          origin.lat,
+          origin.lng,
+          breakdownLat,
+          breakdownLng,
+        ),
+      };
+    });
 
     // 3. Group by vendor — keep only the minimum-distance driver per vendor (tie-break by rating)
     const vendorMap = new Map<number, VendorRankEntry & { rating: number }>();

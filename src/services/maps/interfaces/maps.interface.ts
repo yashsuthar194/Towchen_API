@@ -2,6 +2,7 @@ import { AddressPredictionDto } from '../types/address-prediction.dto';
 import { LocationResponseDto } from 'src/modules/location/dto/location-response.dto';
 import { DistanceMatrixResultDto } from '../types/distance-matrix-result.dto';
 import { CoordinateDistanceResultDto } from 'src/services/maps/types/coordinate-distance-result.dto';
+import { ComputeRouteOptions, LatLngPoint, RouteResultDto } from '../types/route-result.dto';
 
 /**
  * Interface defining the contract for all Maps service providers.
@@ -86,6 +87,15 @@ export interface IMapsService {
    * @returns LocationResponseDto with formatted address and components
    */
   reverseGeocodeAsync(lat: number, lng: number): Promise<LocationResponseDto>;
+
+  /**
+   * Computes a traffic-aware driving route polyline, distance, duration, and optional turn-by-turn steps.
+   */
+  computeRouteAsync(
+    origin: LatLngPoint,
+    destination: LatLngPoint,
+    options?: ComputeRouteOptions,
+  ): Promise<RouteResultDto>;
 }
 
 

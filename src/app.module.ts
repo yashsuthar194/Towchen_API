@@ -43,6 +43,8 @@ import { CashfreeModule } from './services/cashfree/cashfree.module';
 import { RazorpayModule } from './services/razorpay/razorpay.module';
 import { PaymentsModule } from './modules/payments/payments.module';
 import { VendorFulfillmentModule } from './modules/vendor-fulfillment/vendor-fulfillment.module';
+import { LiveTrackingModule } from './modules/live-tracking/live-tracking.module';
+import { PushModule } from './services/push/push.module';
 @Module({
   imports: [
     ScheduleModule.forRoot(), // Global scheduler — must be here, not in feature modules
@@ -87,6 +89,8 @@ import { VendorFulfillmentModule } from './modules/vendor-fulfillment/vendor-ful
     RazorpayModule,
     PaymentsModule,
     VendorFulfillmentModule,
+    PushModule,
+    LiveTrackingModule,
   ],
   controllers: [AppController],
   providers: [AppService],

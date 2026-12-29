@@ -47,6 +47,7 @@ import {
   VendorFulfillmentImageMutationResponseDto,
 } from './dto/vendor-fulfillment.dto';
 import { OrderActivityService } from './order-activity.service';
+import { TrackingService } from '../live-tracking/tracking.service';
 import { getStaticOrderDetail999 } from './mocks/static-order-detail.mock';
 import {
   buildPaginationMeta,
@@ -102,6 +103,7 @@ export class OrderService {
     private readonly _storageService: StorageService,
     private readonly _dispatchService: DispatchService,
     private readonly _orderActivityService: OrderActivityService,
+    private readonly _trackingService: TrackingService,
   ) {}
 
   /**
@@ -317,6 +319,13 @@ export class OrderService {
       where: { id: orderId },
       include: { pickup_evcrf: true },
     });
+
+    if (type === OrderOtpType.BREAKDOWN) {
+      void this._trackingService.markPickupInspectionForOrderAsync(orderId);
+    } else {
+      void this._trackingService.completeOrderTrackingAsync(orderId);
+    }
+
     const pickupJobCardType = updatedOrder?.pickup_evcrf
       ? 'EVCRF'
       : updatedOrder?.physical_pickup_vcrf_image
@@ -497,9 +506,9 @@ export class OrderService {
 
     try {
       await this._prisma.$transaction(async (tx) => {
-        // 1. Update Order Status and Driver/Vehicle Assignment
-        await tx.order.update({
-          where: { id },
+        // 1. Atomic conditional claim — prevents two drivers accepting concurrently
+        const claimed = await tx.order.updateMany({
+          where: { id, status: OrderStatus.New },
           data: {
             driver_id: driver.id,
             vehicle_id: driver.vehicle_id,
@@ -509,8 +518,14 @@ export class OrderService {
           },
         });
 
+        if (claimed.count !== 1) {
+          throw new BadRequestException(
+            'Order has already been accepted by another driver',
+          );
+        }
+
         // Start/End locations are no longer copied from the driver static profile.
-        // The app will provide live tracking locations if needed.
+        // Live tracking uses driver_live_location (falling back to driver.serviceLocation read-only).
         await this._orderActivityService.logActivity(
           {
             orderId: id,
@@ -548,7 +563,10 @@ export class OrderService {
       // 4. Send START OTP to the customer
       await this.sendOrderOtpAsync(id, OrderOtpType.BREAKDOWN);
 
-      // 5. Return the updated order details
+      // 5. Start live pickup navigation session (fire-and-forget)
+      void this._trackingService.startPickupLegForOrderAsync(id, driver.id);
+
+      // 6. Return the updated order details
       return (await this._prisma.order.findUnique({
         where: { id },
         include: {
@@ -609,7 +627,7 @@ export class OrderService {
     }
 
     try {
-      return await this._prisma.$transaction(async (tx) => {
+      const resetOrder = await this._prisma.$transaction(async (tx) => {
         // 1. Reset Order details
         const updatedOrder = await tx.order.update({
           where: { id },
@@ -658,6 +676,9 @@ export class OrderService {
           },
         })) as unknown as OrderDetailDto;
       });
+
+      void this._trackingService.handleDriverCancelledOrderAsync(id, reason);
+      return resetOrder;
     } catch (error) {
       console.error('Error cancelling order:', error);
       if (
@@ -1732,6 +1753,8 @@ export class OrderService {
       );
     });
 
+    void this._trackingService.completeOrderTrackingAsync(orderId);
+
     return this.getVendorOrderByIdAsync(vendorId, orderId);
   }
 
@@ -1869,6 +1892,10 @@ export class OrderService {
         this._logger,
       );
       throw error;
+    }
+
+    if (shouldComplete) {
+      void this._trackingService.completeOrderTrackingAsync(orderId);
     }
 
     return this.getVendorOrderByIdAsync(vendorId, orderId);
@@ -2094,11 +2121,16 @@ export class OrderService {
       },
     });
 
-    // Notify new driver
+    // Notify new driver & transfer live tracking session
     void this._notificationService.notifyDriverAssignedToScheduledOrder(
       order.id,
       dto.driver_id,
       targetTime,
+    );
+    void this._trackingService.handleDriverReassignedOrderAsync(
+      order.id,
+      order.driver_id,
+      dto.driver_id,
     );
 
     return this._formatOrderListItem(updated);

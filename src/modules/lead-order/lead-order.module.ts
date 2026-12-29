@@ -8,9 +8,10 @@ import { VehicleClassMappingModule } from '../vehicle-class-mapping/vehicle-clas
 import { StorageModule } from 'src/services/storage/storage.module';
 import { LeadReviewService } from './lead-review.service';
 import { LeadReviewController } from './lead-review.controller';
+import { LiveTrackingModule } from '../live-tracking/live-tracking.module';
 
 @Module({
-  imports: [PrismaModule, VehicleClassMappingModule, StorageModule],
+  imports: [PrismaModule, VehicleClassMappingModule, StorageModule, LiveTrackingModule],
   controllers: [
     DriverLeadOrderController,
     VendorLeadController,

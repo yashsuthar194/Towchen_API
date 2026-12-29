@@ -8,6 +8,7 @@ import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { LeadStatus, OrderOtpType, OrderStatus, Role } from '@prisma/client';
 import { PrismaService } from 'src/core/prisma/prisma.service';
 import { CallerService } from 'src/services/jwt/caller.service';
+import { TrackingService } from '../live-tracking/tracking.service';
 import { JwtAuthGuard } from 'src/services/jwt/guards/jwt-auth.guard';
 import { VendorGuard } from 'src/services/jwt/guards/vendor.guard';
 import { StorageService } from 'src/services/storage/storage.service';
@@ -97,6 +98,15 @@ describe('VendorLeadController & VendorFulfillmentController (Lead Fulfillment)'
         { provide: PrismaService, useValue: prismaMock },
         { provide: StorageService, useValue: storageMock },
         { provide: CallerService, useValue: { getUserId: jest.fn(() => 7) } },
+        {
+          provide: TrackingService,
+          useValue: {
+            startPickupLegAsync: jest.fn().mockResolvedValue(null),
+            markPickupInspectionAsync: jest.fn().mockResolvedValue(undefined),
+            completeTargetTrackingAsync: jest.fn().mockResolvedValue(undefined),
+            cancelTargetTrackingAsync: jest.fn().mockResolvedValue(undefined),
+          },
+        },
       ],
     })
       .overrideGuard(JwtAuthGuard)

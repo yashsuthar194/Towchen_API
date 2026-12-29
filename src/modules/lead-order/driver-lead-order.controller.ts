@@ -19,10 +19,11 @@ import { DriverGuard } from 'src/services/jwt/guards/driver.guard';
 import { JwtAuthGuard } from 'src/services/jwt/guards/jwt-auth.guard';
 import { ResponseDto } from 'src/core/response/dto/response.dto';
 import { PrismaService } from 'src/core/prisma/prisma.service';
-import { OrderStatus, LeadStatus, OrderOtpType } from '@prisma/client';
+import { OrderStatus, LeadStatus, OrderOtpType, TrackingTargetType } from '@prisma/client';
 
 import { LeadOrderService } from './lead-order.service';
 import { LeadEvcrfService } from './lead-evcrf.service';
+import { TrackingService } from '../live-tracking/tracking.service';
 import { SendLeadOtpDto } from './dto/send-lead-order-otp.dto';
 import { VerifyLeadOtpDto } from './dto/verify-lead-order-otp.dto';
 import { CancelLeadDto } from './dto/cancel-lead.dto';
@@ -50,6 +51,7 @@ export class DriverLeadOrderController {
     private readonly leadOrderService: LeadOrderService,
     private readonly leadEvcrfService: LeadEvcrfService,
     private readonly vehicleClassMappingService: VehicleClassMappingService,
+    private readonly trackingService: TrackingService,
   ) {}
 
   @Get(['', 'pending'])
@@ -94,6 +96,7 @@ export class DriverLeadOrderController {
     }
     // Auto-generate START OTP and advance order status to OtpPending (order flow style)
     await this.leadOrderService.sendOrderOtpAsync(id, OrderOtpType.BREAKDOWN, driverId);
+    void this.trackingService.startPickupLegAsync(TrackingTargetType.LEAD, id, driverId);
     const updated = await this.leadOrderService.getLeadOrderById(id);
     return ResponseDto.updated('Lead accepted successfully', updated);
   }
@@ -133,6 +136,11 @@ export class DriverLeadOrderController {
         completion_time: new Date(),
       },
     });
+    void this.trackingService.cancelTargetTrackingAsync(
+      TrackingTargetType.LEAD,
+      id,
+      dto?.reason,
+    );
 
     return ResponseDto.updated('Lead cancelled successfully', updatedLead);
   }

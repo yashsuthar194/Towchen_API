@@ -4,6 +4,7 @@ import { AddressPredictionDto } from './types/address-prediction.dto';
 import { LocationResponseDto } from 'src/modules/location/dto/location-response.dto';
 import { DistanceMatrixResultDto } from './types/distance-matrix-result.dto';
 import { CoordinateDistanceResultDto } from './types/coordinate-distance-result.dto';
+import { ComputeRouteOptions, LatLngPoint, RouteResultDto } from './types/route-result.dto';
 
 /**
  * Main Maps service that acts as a facade/context for the Strategy pattern.
@@ -74,6 +75,17 @@ export class MapsService implements IMapsService {
    */
   async reverseGeocodeAsync(lat: number, lng: number): Promise<LocationResponseDto> {
     return this.mapsProvider.reverseGeocodeAsync(lat, lng);
+  }
+
+  /**
+   * {@inheritDoc IMapsService.computeRouteAsync}
+   */
+  async computeRouteAsync(
+    origin: LatLngPoint,
+    destination: LatLngPoint,
+    options?: ComputeRouteOptions,
+  ): Promise<RouteResultDto> {
+    return this.mapsProvider.computeRouteAsync(origin, destination, options);
   }
 }
 

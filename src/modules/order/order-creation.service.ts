@@ -10,6 +10,7 @@ import { WalletService } from '../wallet/wallet.service';
 import { OrderNotificationService } from './order-notification.service';
 import { OrderDispatchService } from './order-dispatch.service';
 import { OrderActivityService } from './order-activity.service';
+import { TrackingService } from '../live-tracking/tracking.service';
 
 @Injectable()
 export class OrderCreationService {
@@ -21,6 +22,7 @@ export class OrderCreationService {
     private readonly _notificationService: OrderNotificationService,
     private readonly _orderDispatchService: OrderDispatchService,
     private readonly _orderActivityService: OrderActivityService,
+    private readonly _trackingService: TrackingService,
   ) {}
 
   /**
@@ -221,6 +223,13 @@ export class OrderCreationService {
       // Transaction committed — send SMS outside the tx boundary so
       // a notification failure can never roll back the order.
       void this._notificationService.notifyOrderCreated(result.id, customerId);
+
+      // Initialize live tracking session in SEARCHING_DRIVER state (fire-and-forget).
+      void this._trackingService.createSearchingSessionForOrderAsync(
+        result.id,
+        customerId,
+        isFourWay,
+      );
 
       // Kick off the proximity-based driver dispatch — fire-and-forget.
       // The breakdown lat/lng come from the already-resolved address, so

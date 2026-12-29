@@ -6,6 +6,7 @@ import { OrderCreationService } from './order-creation.service';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { OrderNotificationService } from './order-notification.service';
 import { OrderActivityService } from './order-activity.service';
+import { TrackingService } from '../live-tracking/tracking.service';
 
 /**
  * Minutes of inactivity before a stuck "Processing" row is returned to "Pending".
@@ -33,6 +34,7 @@ export class ScheduledOrderProcessorService {
     private readonly _orderCreationService: OrderCreationService,
     private readonly _notificationService: OrderNotificationService,
     private readonly _orderActivityService: OrderActivityService,
+    private readonly _trackingService: TrackingService,
   ) {}
 
   // ─── Main promotion job ────────────────────────────────────────────────────
@@ -170,6 +172,10 @@ export class ScheduledOrderProcessorService {
               existingOrder.id,
               existingOrder.driver_id,
               row.customer_id,
+            );
+            void this._trackingService.startPickupLegForOrderAsync(
+              existingOrder.id,
+              existingOrder.driver_id,
             );
           }
 

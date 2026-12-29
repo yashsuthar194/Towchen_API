@@ -6,17 +6,26 @@ import { AddressPredictionDto } from '../types/address-prediction.dto';
 import { LocationResponseDto } from 'src/modules/location/dto/location-response.dto';
 import { DistanceMatrixResultDto } from '../types/distance-matrix-result.dto';
 import { CoordinateDistanceResultDto } from '../types/coordinate-distance-result.dto';
+import {
+  ComputeRouteOptions,
+  LatLngPoint,
+  RouteResultDto,
+  RouteStepDto,
+} from '../types/route-result.dto';
+
+const ROUTES_API_V2_ENDPOINT = 'https://routes.googleapis.com/directions/v2:computeRoutes';
+const ROUTES_API_TIMEOUT_MS = 5000;
 
 /**
  * Google Maps implementation of IMapsService.
  *
- * @remarks
- * Uses the Google Places API for autocomplete (Step 1) and place details (Step 2).
- * API keys are sourced from TypedConfigService (GOOGLE_MAPS_API_KEYS in .env).
+ * Uses:
+ * - Places API for address autocomplete and place details
+ * - Geocoding API for reverse geocoding
+ * - Distance Matrix API for route pricing & nearest-driver ETA
+ * - Routes API v2 for live navigation polylines, traffic-aware ETAs, and maneuver steps
  *
- * Environment variables required:
- * - GOOGLE_MAPS_API_KEYS="KEY"                      (single key for both APIs)
- * - GOOGLE_MAPS_API_KEYS="PLACES_KEY,GEOCODE_KEY"  (separate keys)
+ * All mock fallbacks have been removed so API/key/billing errors surface immediately.
  */
 @Injectable()
 export class GoogleMapsService implements IMapsService {
@@ -24,41 +33,18 @@ export class GoogleMapsService implements IMapsService {
   private readonly client: Client;
   private readonly placesApiKey: string;
   private readonly geocodeApiKey: string;
+  private readonly routesApiKey: string;
 
   constructor(private readonly configService: TypedConfigService) {
     this.client = new Client({});
     this.placesApiKey = this.configService.maps.placesApiKey;
     this.geocodeApiKey = this.configService.maps.geocodeApiKey;
+    this.routesApiKey = this.configService.maps.routesApiKey;
     this.logger.log('Google Maps service initialized');
   }
 
   /**
    * {@inheritDoc IMapsService.searchPredictionsAsync}
-   *
-   * @remarks
-   * Calls Google Places Autocomplete API. Results are restricted to India.
-   */
-  private isMapsFallbackError(errorMsg: string): boolean {
-    const msg = errorMsg.toLowerCase();
-    return (
-      msg.includes('billing') ||
-      msg.includes('api key') ||
-      msg.includes('invalid key') ||
-      msg.includes('not activated') ||
-      msg.includes('denied') ||
-      msg.includes('request_denied') ||
-      msg.includes('quota') ||
-      msg.includes('over_query_limit') ||
-      msg.includes('over query limit') ||
-      process.env.NODE_ENV !== 'production'
-    );
-  }
-
-  /**
-   * {@inheritDoc IMapsService.searchPredictionsAsync}
-   *
-   * @remarks
-   * Calls Google Places Autocomplete API. Results are restricted to India.
    */
   async searchPredictionsAsync(input: string): Promise<AddressPredictionDto[]> {
     try {
@@ -83,37 +69,15 @@ export class GoogleMapsService implements IMapsService {
         types: p.types || [],
       }));
     } catch (error) {
-      const errorMsg = error.response?.data?.error_message || error.message || 'Failed to fetch address predictions';
+      const errorMsg =
+        error.response?.data?.error_message || error.message || 'Failed to fetch address predictions';
       this.logger.error(`Error fetching predictions for "${input}": ${errorMsg}`);
-
-      if (this.isMapsFallbackError(errorMsg)) {
-        this.logger.warn(`Google Maps API failed. Using mock fallback for searchPredictionsAsync("${input}")`);
-        return [
-          {
-            place_id: `mock_place_id_${Buffer.from(input).toString('hex').slice(0, 10)}`,
-            description: `${input}, Mumbai, Maharashtra, India`,
-            main_text: input,
-            secondary_text: 'Mumbai, Maharashtra, India',
-            types: ['route'],
-          },
-          {
-            place_id: 'mock_place_id_delhi',
-            description: 'Connaught Place, New Delhi, Delhi, India',
-            main_text: 'Connaught Place',
-            secondary_text: 'New Delhi, Delhi, India',
-            types: ['route'],
-          }
-        ];
-      }
       throw new InternalServerErrorException(errorMsg);
     }
   }
 
   /**
    * {@inheritDoc IMapsService.resolveAddressByPlaceIdAsync}
-   *
-   * @remarks
-   * Calls Google Place Details API and parses the result into the flat DB schema.
    */
   async resolveAddressByPlaceIdAsync(placeId: string): Promise<LocationResponseDto> {
     try {
@@ -140,61 +104,15 @@ export class GoogleMapsService implements IMapsService {
         result.name,
       );
     } catch (error) {
-      const errorMsg = error.response?.data?.error_message || error.message || 'Failed to resolve address details';
+      const errorMsg =
+        error.response?.data?.error_message || error.message || 'Failed to resolve address details';
       this.logger.error(`Error resolving place_id "${placeId}": ${errorMsg}`);
-
-      if (this.isMapsFallbackError(errorMsg) || placeId.startsWith('mock_place_id_')) {
-        this.logger.warn(`Google Maps API failed. Using mock fallback for resolveAddressByPlaceIdAsync("${placeId}")`);
-        
-        let lat = 19.0760;
-        let lng = 72.8777;
-        let address = '123 Towing Highway, Andheri East, Mumbai, Maharashtra, 400069, India';
-        let area = 'Andheri East';
-        let city = 'Mumbai';
-        let state = 'Maharashtra';
-        let pincode = '400069';
-
-        if (placeId.includes('delhi')) {
-          lat = 28.6139;
-          lng = 77.2090;
-          address = 'Connaught Place, New Delhi, Delhi, 110001, India';
-          area = 'Connaught Place';
-          city = 'New Delhi';
-          state = 'Delhi';
-          pincode = '110001';
-        } else if (placeId === 'ChIJxfW4DPM9rjsRKsNTG-5p_QQ') {
-          lat = 19.2215;
-          lng = 72.8624;
-          address = 'Western Express Highway, Borivali East, Mumbai, Maharashtra, 400066, India';
-          area = 'Borivali East';
-          city = 'Mumbai';
-          state = 'Maharashtra';
-          pincode = '400066';
-        }
-
-        return {
-          place_id: placeId,
-          address,
-          street: 'Highway Road',
-          area,
-          city,
-          state,
-          pincode,
-          country: 'India',
-          latitude: lat,
-          longitude: lng,
-          landmark: 'Opposite Railway Station',
-        };
-      }
       throw new InternalServerErrorException(errorMsg);
     }
   }
 
   /**
    * {@inheritDoc IMapsService.reverseGeocodeAsync}
-   *
-   * @remarks
-   * Calls Google Geocoding API to convert latitude/longitude into a full formatted address.
    */
   async reverseGeocodeAsync(lat: number, lng: number): Promise<LocationResponseDto> {
     try {
@@ -210,7 +128,6 @@ export class GoogleMapsService implements IMapsService {
         throw new Error(`Google Maps API error: ${errorMsg}`);
       }
 
-      // Find the most descriptive result: prefer street_address, premise, or route
       const bestResult =
         response.data.results.find((r) =>
           r.types.some((t) =>
@@ -229,34 +146,12 @@ export class GoogleMapsService implements IMapsService {
       const errorMsg =
         error.response?.data?.error_message || error.message || 'Failed to reverse geocode coordinates';
       this.logger.error(`Error reverse geocoding (${lat}, ${lng}): ${errorMsg}`);
-
-      if (this.isMapsFallbackError(errorMsg)) {
-        this.logger.warn(`Google Maps API failed. Using fallback for reverseGeocodeAsync(${lat}, ${lng})`);
-        return {
-          place_id: `geo_${lat}_${lng}`,
-          address: `${lat.toFixed(4)}, ${lng.toFixed(4)} (Detected Location)`,
-          street: '',
-          area: '',
-          city: '',
-          state: '',
-          pincode: '',
-          country: 'India',
-          latitude: lat,
-          longitude: lng,
-        };
-      }
       throw new InternalServerErrorException(errorMsg);
     }
   }
 
-
   /**
    * {@inheritDoc IMapsService.getDistanceMatrixAsync}
-   *
-   * @remarks
-   * Uses the `place_id:` prefix in origins/destinations to avoid a separate geocoding call.
-   * Sets `departure_time: 'now'` to unlock traffic-aware duration.
-   * `duration_in_traffic` may be absent on basic API keys (returns undefined gracefully).
    */
   async getDistanceMatrixAsync(
     originPlaceId: string,
@@ -283,7 +178,9 @@ export class GoogleMapsService implements IMapsService {
 
       if (!element || element.status !== 'OK') {
         const elementStatus = element?.status || 'NO_RESULT';
-        throw new Error(`Distance Matrix element error: ${elementStatus}. Check that both place_ids are valid and routable.`);
+        throw new Error(
+          `Distance Matrix element error: ${elementStatus}. Check that both place_ids are valid and routable.`,
+        );
       }
 
       const result: DistanceMatrixResultDto = {
@@ -297,7 +194,6 @@ export class GoogleMapsService implements IMapsService {
         },
       };
 
-      // traffic_aware_duration is only present with a premium API key
       if (element.duration_in_traffic) {
         result.traffic_aware_duration = {
           raw_value: element.duration_in_traffic.value,
@@ -307,40 +203,17 @@ export class GoogleMapsService implements IMapsService {
 
       return result;
     } catch (error) {
-      const errorMsg = error.response?.data?.error_message || error.message || 'Failed to calculate distance';
+      const errorMsg =
+        error.response?.data?.error_message || error.message || 'Failed to calculate distance';
       this.logger.error(
         `Error calculating distance from "${originPlaceId}" to "${destinationPlaceId}": ${errorMsg}`,
       );
-
-      if (this.isMapsFallbackError(errorMsg) || originPlaceId.startsWith('mock_place_id_') || destinationPlaceId.startsWith('mock_place_id_')) {
-        this.logger.warn(`Google Maps API failed. Using mock fallback for getDistanceMatrixAsync("${originPlaceId}", "${destinationPlaceId}")`);
-        return {
-          distance: {
-            raw_value: 12500,
-            formatted: '12.5 km',
-          },
-          travel_time: {
-            raw_value: 1500,
-            formatted: '25 mins',
-          },
-          traffic_aware_duration: {
-            raw_value: 1800,
-            formatted: '30 mins',
-          }
-        };
-      }
       throw new InternalServerErrorException(errorMsg);
     }
   }
 
   /**
    * {@inheritDoc IMapsService.getDistanceMatrixByCoordinatesAsync}
-   *
-   * @remarks
-   * Sends all origins in a single batched Distance Matrix request to minimise
-   * API quota usage. Google supports up to 25 origins per call.
-   * Non-routable origins (e.g. off-road) are returned with status ≠ 'OK'
-   * and null distance/travel_time rather than throwing.
    */
   async getDistanceMatrixByCoordinatesAsync(
     origins: { lat: number; lng: number }[],
@@ -392,46 +265,136 @@ export class GoogleMapsService implements IMapsService {
         return result;
       });
     } catch (error) {
-      const errorMsg = error.response?.data?.error_message || error.message || 'Failed to calculate coordinate-based distances';
+      const errorMsg =
+        error.response?.data?.error_message ||
+        error.message ||
+        'Failed to calculate coordinate-based distances';
       this.logger.error(`Error in getDistanceMatrixByCoordinatesAsync: ${errorMsg}`);
-
-      if (this.isMapsFallbackError(errorMsg)) {
-        this.logger.warn(`Google Maps API failed. Using mock fallback for getDistanceMatrixByCoordinatesAsync`);
-        return origins.map((o) => {
-          const R = 6371e3; // metres
-          const φ1 = (o.lat * Math.PI) / 180;
-          const φ2 = (destinationLat * Math.PI) / 180;
-          const Δφ = ((destinationLat - o.lat) * Math.PI) / 180;
-          const Δλ = ((destinationLng - o.lng) * Math.PI) / 180;
-
-          const a = Math.sin(Δφ / 2) * Math.sin(Δφ / 2) +
-                    Math.cos(φ1) * Math.cos(φ2) *
-                    Math.sin(Δλ / 2) * Math.sin(Δλ / 2);
-          const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-
-          const d = R * c; // in metres
-          const speed = 11.1; // ~40 km/h in m/s
-          const duration = Math.round(d / speed);
-
-          return {
-            status: 'OK',
-            distance: {
-              raw_value: Math.round(d),
-              formatted: `${(d / 1000).toFixed(1)} km`,
-            },
-            travel_time: {
-              raw_value: duration,
-              formatted: `${Math.round(duration / 60)} mins`,
-            },
-            traffic_aware_duration: {
-              raw_value: Math.round(duration * 1.2),
-              formatted: `${Math.round((duration * 1.2) / 60)} mins`,
-            }
-          };
-        });
-      }
       throw new InternalServerErrorException(errorMsg);
     }
+  }
+
+  /**
+   * {@inheritDoc IMapsService.computeRouteAsync}
+   *
+   * Calls Google Routes API v2 (`directions/v2:computeRoutes`) directly with fetch + 5s timeout.
+   * No mock fallback is returned if the API key, quota, or network fails.
+   */
+  async computeRouteAsync(
+    origin: LatLngPoint,
+    destination: LatLngPoint,
+    options: ComputeRouteOptions = {},
+  ): Promise<RouteResultDto> {
+    const includeSteps = options.includeSteps === true;
+    const fieldMask = includeSteps
+      ? [
+          'routes.duration',
+          'routes.distanceMeters',
+          'routes.polyline.encodedPolyline',
+          'routes.legs.steps.navigationInstruction',
+          'routes.legs.steps.distanceMeters',
+          'routes.legs.steps.staticDuration',
+          'routes.legs.steps.startLocation',
+          'routes.legs.steps.endLocation',
+        ].join(',')
+      : 'routes.duration,routes.distanceMeters,routes.polyline.encodedPolyline';
+
+    const originLocation: Record<string, any> = {
+      latLng: { latitude: origin.lat, longitude: origin.lng },
+    };
+    if (
+      typeof options.heading === 'number' &&
+      Number.isFinite(options.heading) &&
+      options.heading >= 0 &&
+      options.heading <= 360
+    ) {
+      originLocation.heading = Math.round(options.heading) % 360;
+    }
+
+    const body = {
+      origin: { location: originLocation },
+      destination: {
+        location: {
+          latLng: { latitude: destination.lat, longitude: destination.lng },
+        },
+      },
+      travelMode: 'DRIVE',
+      routingPreference: 'TRAFFIC_AWARE',
+      computeAlternativeRoutes: false,
+      languageCode: 'en-IN',
+      units: 'METRIC',
+    };
+
+    try {
+      const response = await fetch(ROUTES_API_V2_ENDPOINT, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Goog-Api-Key': this.routesApiKey,
+          'X-Goog-FieldMask': fieldMask,
+        },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(ROUTES_API_TIMEOUT_MS),
+      });
+
+      const payload: any = await response.json().catch(() => null);
+
+      if (!response.ok) {
+        const apiMessage =
+          payload?.error?.message || `HTTP ${response.status} ${response.statusText}`;
+        throw new Error(`Google Routes API v2 error: ${apiMessage}`);
+      }
+
+      const route = payload?.routes?.[0];
+      const encodedPolyline: string | undefined = route?.polyline?.encodedPolyline;
+      if (!route || !encodedPolyline) {
+        throw new Error('Google Routes API v2 returned no routable path');
+      }
+
+      const durationSeconds = this.parseProtoDurationSeconds(route.duration);
+      const distanceMeters =
+        typeof route.distanceMeters === 'number' ? Math.round(route.distanceMeters) : 0;
+
+      const result: RouteResultDto = {
+        encodedPolyline,
+        distanceMeters,
+        durationSeconds,
+      };
+
+      if (includeSteps) {
+        const rawSteps: any[] = route?.legs?.[0]?.steps ?? [];
+        result.steps = rawSteps.map((s): RouteStepDto => ({
+          instruction: s?.navigationInstruction?.instructions ?? '',
+          maneuver: s?.navigationInstruction?.maneuver ?? undefined,
+          distanceMeters: typeof s?.distanceMeters === 'number' ? Math.round(s.distanceMeters) : 0,
+          durationSeconds: this.parseProtoDurationSeconds(s?.staticDuration),
+          startLat: s?.startLocation?.latLng?.latitude,
+          startLng: s?.startLocation?.latLng?.longitude,
+          endLat: s?.endLocation?.latLng?.latitude,
+          endLng: s?.endLocation?.latLng?.longitude,
+        }));
+      }
+
+      return result;
+    } catch (error) {
+      const errorMsg =
+        error instanceof Error ? error.message : 'Failed to compute driving route';
+      this.logger.error(
+        `Error computing route (${origin.lat},${origin.lng}) -> (${destination.lat},${destination.lng}): ${errorMsg}`,
+      );
+      throw new InternalServerErrorException(errorMsg);
+    }
+  }
+
+  /** Parses Google protobuf duration string like "1234s" or "123.4s" into whole seconds. */
+  private parseProtoDurationSeconds(raw: unknown): number {
+    if (typeof raw === 'number' && Number.isFinite(raw)) {
+      return Math.max(0, Math.round(raw));
+    }
+    if (typeof raw !== 'string') return 0;
+    const match = raw.trim().match(/^(\d+(?:\.\d+)?)s$/);
+    if (!match) return 0;
+    return Math.max(0, Math.round(parseFloat(match[1])));
   }
 
   /**
@@ -467,7 +430,11 @@ export class GoogleMapsService implements IMapsService {
 
       if (types.includes('street_number')) streetNumber = component.long_name;
       if (types.includes('route')) route = component.long_name;
-      if (types.includes('sublocality') || types.includes('sublocality_level_1') || types.includes('neighborhood')) {
+      if (
+        types.includes('sublocality') ||
+        types.includes('sublocality_level_1') ||
+        types.includes('neighborhood')
+      ) {
         if (!location.area) location.area = component.long_name;
       }
       if (types.includes('locality') || types.includes('administrative_area_level_3')) {
@@ -484,7 +451,6 @@ export class GoogleMapsService implements IMapsService {
       location.street = route || streetNumber;
     }
 
-    // Clear landmark if it is just the full formatted address
     if (location.landmark && location.landmark.includes(formattedAddress || '')) {
       location.landmark = undefined;
     }

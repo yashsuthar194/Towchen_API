@@ -13,7 +13,8 @@ import { CreateAdminPackageOrderDto } from './dto/create-admin-package-order.dto
 import { AdminPackageOrderQueryDto } from './dto/admin-package-order-query.dto';
 import { RescheduleAdminPackageOrderDto } from './dto/cancel-admin-package-order.dto';
 import { ReassignOrderDriverDto } from '../order/dto/reassign-order-driver.dto';
-import { DispatchType, OrderStatus, Prisma } from '@prisma/client';
+import { DispatchType, OrderStatus, Prisma, TrackingTargetType } from '@prisma/client';
+import { TrackingService } from '../live-tracking/tracking.service';
 
 /** Minimum minutes in advance a booking must be scheduled (2 hours minimum advance notice) */
 const MIN_SCHEDULE_ADVANCE_MINUTES = 120;
@@ -47,6 +48,7 @@ export class AdminPackageOrderService {
     private readonly storageService: StorageService,
     private readonly dispatchService: DispatchService,
     private readonly mapsService: MapsService,
+    private readonly trackingService: TrackingService,
   ) {}
 
   /**
@@ -448,6 +450,13 @@ export class AdminPackageOrderService {
           this.logger.log(
             `Scheduled package order #${order.id} (${order.formated_id}) has been ACTIVATED (Status: Assigned) at ${now.toISOString()}. Driver #${order.driver_id} is active.`,
           );
+          if (order.driver_id) {
+            void this.trackingService.startPickupLegAsync(
+              TrackingTargetType.PACKAGE_ORDER,
+              order.id,
+              order.driver_id,
+            );
+          }
         }
       }
     } catch (error) {
@@ -483,7 +492,7 @@ export class AdminPackageOrderService {
       );
     }
 
-    return this.prisma.$transaction(async (tx) => {
+    const result = await this.prisma.$transaction(async (tx) => {
       // 1. Mark order as Cancelled atomically
       const updatedOrder = await tx.admin_package_order.update({
         where: { id },
@@ -526,6 +535,13 @@ export class AdminPackageOrderService {
 
       return this.formatOrderResponse(updatedOrder);
     });
+
+    void this.trackingService.cancelTargetTrackingAsync(
+      TrackingTargetType.PACKAGE_ORDER,
+      id,
+      trimmedReason,
+    );
+    return result;
   }
 
   // ─── Order Rescheduling ────────────────────────────────────────────────────
@@ -682,6 +698,13 @@ export class AdminPackageOrderService {
         assigned_vehicle: true,
       },
     });
+
+    void this.trackingService.handleDriverReassignedAsync(
+      TrackingTargetType.PACKAGE_ORDER,
+      id,
+      order.driver_id,
+      dto.driver_id,
+    );
 
     return this.formatOrderResponse(updated);
   }

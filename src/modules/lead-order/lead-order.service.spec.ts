@@ -2,6 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { LeadOrderService } from './lead-order.service';
 import { PrismaService } from '../../core/prisma/prisma.service';
 import { StorageService } from 'src/services/storage/storage.service';
+import { TrackingService } from '../live-tracking/tracking.service';
 import { LeadStatus, OrderStatus, OrderOtpType } from '@prisma/client';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 
@@ -40,6 +41,15 @@ describe('LeadOrderService', () => {
         LeadOrderService,
         { provide: PrismaService, useValue: prisma },
         { provide: StorageService, useValue: storage },
+        {
+          provide: TrackingService,
+          useValue: {
+            startPickupLegAsync: jest.fn().mockResolvedValue(null),
+            markPickupInspectionAsync: jest.fn().mockResolvedValue(undefined),
+            completeTargetTrackingAsync: jest.fn().mockResolvedValue(undefined),
+            cancelTargetTrackingAsync: jest.fn().mockResolvedValue(undefined),
+          },
+        },
       ],
     }).compile();
 

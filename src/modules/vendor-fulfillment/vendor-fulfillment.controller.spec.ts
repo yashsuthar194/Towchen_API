@@ -17,6 +17,7 @@ import { DispatchService } from '../dispatch/dispatch.service';
 import { LeadOrderService } from '../lead-order/lead-order.service';
 import { SaveVendorFulfillmentDto } from '../order/dto/vendor-fulfillment.dto';
 import { OrderActivityService } from '../order/order-activity.service';
+import { TrackingService } from '../live-tracking/tracking.service';
 import { OrderCreationService } from '../order/order-creation.service';
 import { OrderNotificationService } from '../order/order-notification.service';
 import { OrderService } from '../order/order.service';
@@ -154,6 +155,20 @@ describe('VendorFulfillmentController (Unified Save API for Order & Lead)', () =
         { provide: StorageService, useValue: storageMock },
         { provide: DispatchService, useValue: {} },
         { provide: OrderActivityService, useValue: activityMock },
+        {
+          provide: TrackingService,
+          useValue: {
+            completeOrderTrackingAsync: jest.fn().mockResolvedValue(undefined),
+            completeTargetTrackingAsync: jest.fn().mockResolvedValue(undefined),
+            startPickupLegForOrderAsync: jest.fn().mockResolvedValue(null),
+            startPickupLegAsync: jest.fn().mockResolvedValue(null),
+            markPickupInspectionForOrderAsync: jest.fn().mockResolvedValue(undefined),
+            markPickupInspectionAsync: jest.fn().mockResolvedValue(undefined),
+            handleDriverCancelledOrderAsync: jest.fn().mockResolvedValue(undefined),
+            handleDriverReassignedOrderAsync: jest.fn().mockResolvedValue(undefined),
+            cancelTargetTrackingAsync: jest.fn().mockResolvedValue(undefined),
+          },
+        },
       ],
     })
       .overrideGuard(JwtAuthGuard)

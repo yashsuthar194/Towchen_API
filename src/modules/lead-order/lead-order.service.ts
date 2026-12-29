@@ -12,8 +12,10 @@ import {
   OrderOtpType,
   Prisma,
   Role,
+  TrackingTargetType,
 } from '@prisma/client';
 import { StorageService } from 'src/services/storage/storage.service';
+import { TrackingService } from '../live-tracking/tracking.service';
 import {
   buildPaginationMeta,
   normalizePagination,
@@ -56,6 +58,7 @@ export class LeadOrderService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly _storageService: StorageService,
+    private readonly _trackingService: TrackingService,
   ) {}
 
   async createLeadOrder(customerId: number, leadId: number, customerVehicleId?: number) {
@@ -290,6 +293,19 @@ export class LeadOrderService {
       where: { id: orderId },
       include: { pickup_evcrf: true },
     });
+
+    if (type === OrderOtpType.BREAKDOWN) {
+      void this._trackingService.markPickupInspectionAsync(
+        TrackingTargetType.LEAD,
+        orderId,
+      );
+    } else {
+      void this._trackingService.completeTargetTrackingAsync(
+        TrackingTargetType.LEAD,
+        orderId,
+      );
+    }
+
     const pickupJobCardType = updatedLead?.pickup_evcrf
       ? 'EVCRF'
       : updatedLead?.physical_pickup_vcrf_image
@@ -715,6 +731,11 @@ export class LeadOrderService {
       },
     });
 
+    void this._trackingService.completeTargetTrackingAsync(
+      TrackingTargetType.LEAD,
+      leadId,
+    );
+
     return this.getVendorLeadByIdAsync(vendorId, leadId);
   }
 
@@ -809,6 +830,13 @@ export class LeadOrderService {
         this.logger,
       );
       throw error;
+    }
+
+    if (shouldComplete) {
+      void this._trackingService.completeTargetTrackingAsync(
+        TrackingTargetType.LEAD,
+        leadId,
+      );
     }
 
     return this.getVendorLeadByIdAsync(vendorId, leadId);

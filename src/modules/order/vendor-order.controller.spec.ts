@@ -17,6 +17,7 @@ import {
   VendorOrderListFilterDto,
 } from './dto/vendor-order-filter.dto';
 import { OrderActivityService } from './order-activity.service';
+import { TrackingService } from '../live-tracking/tracking.service';
 import { OrderController } from './order.controller';
 import { OrderCreationService } from './order-creation.service';
 import { OrderNotificationService } from './order-notification.service';
@@ -100,6 +101,16 @@ describe('Vendor order list (page, limit, search, and active_tab)', () => {
         { provide: StorageService, useValue: {} },
         { provide: DispatchService, useValue: {} },
         { provide: OrderActivityService, useValue: {} },
+        {
+          provide: TrackingService,
+          useValue: {
+            completeOrderTrackingAsync: jest.fn().mockResolvedValue(undefined),
+            startPickupLegForOrderAsync: jest.fn().mockResolvedValue(null),
+            markPickupInspectionForOrderAsync: jest.fn().mockResolvedValue(undefined),
+            handleDriverCancelledOrderAsync: jest.fn().mockResolvedValue(undefined),
+            handleDriverReassignedOrderAsync: jest.fn().mockResolvedValue(undefined),
+          },
+        },
       ],
     })
       .overrideGuard(JwtAuthGuard)

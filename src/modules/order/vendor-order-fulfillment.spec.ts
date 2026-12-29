@@ -22,6 +22,7 @@ import { LeadOrderService } from '../lead-order/lead-order.service';
 import { VendorFulfillmentController } from '../vendor-fulfillment/vendor-fulfillment.controller';
 import { WalletService } from '../wallet/wallet.service';
 import { OrderActivityService } from './order-activity.service';
+import { TrackingService } from '../live-tracking/tracking.service';
 import { OrderCreationService } from './order-creation.service';
 import { OrderNotificationService } from './order-notification.service';
 import { OrderService } from './order.service';
@@ -133,6 +134,16 @@ describe('VendorOrderController & VendorFulfillmentController (Order Fulfillment
         { provide: StorageService, useValue: storageMock },
         { provide: DispatchService, useValue: {} },
         { provide: OrderActivityService, useValue: activityMock },
+        {
+          provide: TrackingService,
+          useValue: {
+            completeOrderTrackingAsync: jest.fn().mockResolvedValue(undefined),
+            startPickupLegForOrderAsync: jest.fn().mockResolvedValue(null),
+            markPickupInspectionForOrderAsync: jest.fn().mockResolvedValue(undefined),
+            handleDriverCancelledOrderAsync: jest.fn().mockResolvedValue(undefined),
+            handleDriverReassignedOrderAsync: jest.fn().mockResolvedValue(undefined),
+          },
+        },
       ],
     })
       .overrideGuard(JwtAuthGuard)

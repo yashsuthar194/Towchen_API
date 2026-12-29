@@ -150,6 +150,7 @@ model driver {
   orders               order[]
   leads                lead[]
   admin_package_orders admin_package_order[]
+  live_location        driver_live_location?
 
   @@index([vendor_id])
   @@index([vehicle_id])
@@ -394,6 +395,7 @@ model order {
   subscription_incident_usages subscription_incident_usage[]
   disputes                     dispute_request[]
   activity_logs                order_activity_log[]
+  tracking_session             order_tracking_session?
 
   @@index([customer_id])
   @@index([driver_id])
@@ -1953,4 +1955,117 @@ model vehicle_rc_request {
   @@index([created_at])
   @@index([vehicle_number])
   @@index([dealer_id, created_at])
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Live Navigation & Real-Time Tracking Module
+// ─────────────────────────────────────────────────────────────────────────────
+
+enum TrackingTargetType {
+  ORDER
+  LEAD
+  PACKAGE_ORDER
+}
+
+enum TrackingPhase {
+  SEARCHING_DRIVER
+  EN_ROUTE_TO_PICKUP
+  ARRIVED_AT_PICKUP
+  PICKUP_INSPECTION
+  EN_ROUTE_TO_DROP
+  ARRIVED_AT_DROP
+  COMPLETED
+  CANCELLED
+}
+
+/// Active/historical live tracking session (1 per order/lead/package_order).
+/// Keeps OrderStatus untouched while tracking exact navigation phase, route cache, and ETA.
+model order_tracking_session {
+  id                   Int                @id @default(autoincrement())
+  target_type          TrackingTargetType @default(ORDER)
+  target_id            Int
+  order_id             Int?               @unique
+  driver_id            Int?
+  customer_id          Int?
+  vendor_id            Int?
+  phase                TrackingPhase      @default(SEARCHING_DRIVER)
+  is_four_way          Boolean            @default(true)
+
+  // Active leg destination (switches from Breakdown -> Drop on EN_ROUTE_TO_DROP)
+  dest_lat             Float?
+  dest_lng             Float?
+
+  // Cached active route from Google Routes API v2
+  encoded_polyline     String?            @db.Text
+  route_distance_m     Int?
+  route_duration_s     Int?
+  route_steps_json     Json?
+  route_computed_at    DateTime?
+  route_version        Int                @default(0)
+
+  // Latest ETA & checkpointed driver position (survives server restarts)
+  last_lat             Float?
+  last_lng             Float?
+  last_heading         Float?
+  last_speed_mps       Float?
+  last_accuracy_m      Float?
+  last_seq             Int                @default(0)
+  last_gps_at          DateTime?
+  remaining_distance_m Int?
+  eta_seconds          Int?
+  eta_arrival_at       DateTime?
+
+  // Phase timestamps
+  en_route_pickup_at   DateTime?
+  arrived_pickup_at    DateTime?
+  en_route_drop_at     DateTime?
+  arrived_drop_at      DateTime?
+  completed_at         DateTime?
+
+  created_at           DateTime           @default(now())
+  updated_at           DateTime           @default(now()) @updatedAt
+
+  order                order?                 @relation(fields: [order_id], references: [id], onDelete: Cascade)
+  points               order_tracking_point[]
+
+  @@unique([target_type, target_id])
+  @@index([driver_id, phase])
+  @@index([vendor_id, phase])
+  @@index([phase, updated_at])
+}
+
+/// Downsampled GPS breadcrumb history (for replay, audits, and DMS KmDispute verification)
+model order_tracking_point {
+  id          BigInt                 @id @default(autoincrement())
+  session_id  Int
+  phase       TrackingPhase
+  lat         Float
+  lng         Float
+  heading     Float?
+  speed_mps   Float?
+  accuracy_m  Float?
+  recorded_at DateTime
+  created_at  DateTime               @default(now())
+
+  session     order_tracking_session @relation(fields: [session_id], references: [id], onDelete: Cascade)
+
+  @@index([session_id, recorded_at])
+}
+
+/// Latest live GPS snapshot per driver (separate from shared ServiceArea driver.service_location_id)
+model driver_live_location {
+  driver_id         Int      @id
+  lat               Float
+  lng               Float
+  heading           Float?
+  speed_mps         Float?
+  accuracy_m        Float?
+  is_on_duty        Boolean  @default(false)
+  active_session_id Int?
+  recorded_at       DateTime
+  updated_at        DateTime @default(now()) @updatedAt
+
+  driver            driver   @relation(fields: [driver_id], references: [id], onDelete: Cascade)
+
+  @@index([is_on_duty, updated_at])
 }
